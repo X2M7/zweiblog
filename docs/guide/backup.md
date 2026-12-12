@@ -20,10 +20,10 @@ icon: retweet
 归档会记录正在运行的应用镜像 ID，但不包含镜像本身。跨机器恢复前，请同时用 `docker save` / `docker load` 转移匹配的应用和 MongoDB 镜像，或核对仓库中对应的不可变摘要；本地镜像 ID 不能直接从远程仓库拉取。备份、更新、恢复期间不要并行执行其他部署命令。
 
 ```bash
-# 执行一键脚本自动打包备份文件
-curl -fsSL https://raw.githubusercontent.com/X2M7/zweiblog/main/scripts/zweiblog.sh -o zweiblog.sh && chmod +x zweiblog.sh && ./zweiblog.sh backup
+# 在已核对的正式发布源码根目录执行备份
+sudo bash scripts/zweiblog.sh backup
 # 复制备份文件到新机器后，再次执行一键脚本恢复备份即可
-curl -fsSL https://raw.githubusercontent.com/X2M7/zweiblog/main/scripts/zweiblog.sh -o zweiblog.sh && chmod +x zweiblog.sh && ./zweiblog.sh restore
+sudo bash scripts/zweiblog.sh restore
 ```
 
 恢复只应使用自己保管的可信备份。脚本先验证并暂存归档，拒绝链接、特殊文件和格式外的路径；之后停止服务，整体替换数据目录，避免把两套 MongoDB 文件混在一起。原数据保留在 `zweiblog-before-restore.*` 目录。恢复完成后服务保持停止；请先核对配置、镜像版本及旧数据保留目录，再手动启动。正式更新前，请在隔离的测试实例完成一次恢复演练，核对文章、分类权限、图片和管理员登录。
@@ -31,8 +31,8 @@ curl -fsSL https://raw.githubusercontent.com/X2M7/zweiblog/main/scripts/zweiblog
 ### 更新与应用回滚
 
 ```bash
-./zweiblog.sh update
-./zweiblog.sh rollback
+sudo bash scripts/zweiblog.sh update
+sudo bash scripts/zweiblog.sh rollback
 ```
 
 `update` 先完成上述停写备份，再保留正在运行的应用镜像，且只拉取和替换 `zweiblog` 服务，不升级 MongoDB。更新后的健康检查失败会自动尝试恢复上一应用镜像，并返回失败。成功后也可通过 `rollback` 手动恢复。旧镜像带有独立的 `zweiblog:rollback-*` 标签，不会自动删除。

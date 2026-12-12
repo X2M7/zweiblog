@@ -1,17 +1,11 @@
-管理脚本仅作为纯 Linux 环境下的辅助方式；生产部署优先使用仓库根目录 README 中可审计的 Docker Compose 步骤。先下载并检查脚本来源，再以 root 权限运行：
+管理脚本仅适用于 Linux。生产部署优先使用仓库根目录 README 中的 Docker Compose 步骤。请从 [正式发布页](https://github.com/X2M7/zweiblog/releases/latest) 核对发布版本和提交，下载对应源码并解压。在源码根目录检查脚本后再执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X2M7/zweiblog/main/scripts/zweiblog.sh -o zweiblog.sh
-grep -E 'ZWEIBLOG_SCRIPT_VERSION|github.com/X2M7/zweiblog' zweiblog.sh
-chmod +x zweiblog.sh
-sudo ./zweiblog.sh
+less scripts/zweiblog.sh
+sudo bash scripts/zweiblog.sh
 ```
 
-如果未来需要再次运行脚本，可直接运行：
-
-```bash
-sudo ./zweiblog.sh
-```
+脚本默认从固定提交下载部署文件，并在替换前核对 SHA-256。自更新只接受正式发布版本。自行指定下载地址时，请独立核验来源和文件内容。
 
 如果菜单显示 `VanBlog`、`github.com/mereithhh/van-blog` 或 `/var/vanblog`，你运行的仍是旧脚本；退出它并重新下载上面的 `zweiblog.sh`。停止旧 VanBlog 后无需立即删除，保留旧数据更便于迁移和回滚。
 

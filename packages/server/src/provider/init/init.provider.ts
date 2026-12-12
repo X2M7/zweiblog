@@ -15,11 +15,13 @@ import { WebsiteProvider } from '../website/website.provider';
 import { CategoryDocument } from 'src/scheme/category.schema';
 import { CustomPageDocument } from 'src/scheme/customPage.schema';
 import { config } from 'src/config';
+import { InitializationKey } from './initializationKey';
 
 const RESTORE_KEY_TTL_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class InitProvider {
+  readonly initializationKey = new InitializationKey();
   logger = new Logger(InitProvider.name);
   constructor(
     @InjectModel('Meta') private metaModel: Model<MetaDocument>,
@@ -45,10 +47,11 @@ export class InitProvider {
         id: 0,
         name: user.username,
         password,
-        mickname: user?.nickname || user.username,
+        nickname: user?.nickname || user.username,
         type: 'admin',
         salt,
       });
+      this.initializationKey.clear();
       await this.metaModel.create({
         siteInfo: toUpdateDto,
         links: [],
@@ -76,11 +79,7 @@ export class InitProvider {
   }
 
   async checkHasInited() {
-    const user = await this.userModel.findOne({}).exec();
-    if (!user) {
-      return false;
-    }
-    return true;
+    return Boolean(await this.userModel.exists({}).exec());
   }
   async initRestoreKey() {
     const key = makeSalt();

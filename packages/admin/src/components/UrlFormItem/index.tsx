@@ -5,6 +5,7 @@ import { ProFormText } from '@ant-design/pro-form';
 import { Image, message, Space } from 'antd';
 import { debounce } from 'lodash';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { initializationHeaders } from '@/services/zwei-blog/initialization';
 import UploadBtn from '../UploadBtn';
 import {
   getUploadKey,
@@ -18,10 +19,11 @@ export default function (props: {
   placeholder: string;
   required: boolean;
   formRef: any;
-  isInit: boolean;
+  setupKey?: string;
   isFavicon?: boolean;
 }) {
   const [url, setUrl] = useState('');
+  const authorization = initializationHeaders(props.setupKey || '')?.Authorization;
   const [uploadLoading, setUploadLoading] = useState(false);
   const latestUploadKey = useRef<string>();
   const uploadActivity = useUploadActivityTracker(setUploadLoading);
@@ -42,7 +44,7 @@ export default function (props: {
     }
   }, [props, setUrl]);
   const dest = useMemo(() => {
-    let r = props.isInit ? '/api/admin/init/upload' : '/api/admin/img/upload';
+    let r = props.setupKey !== undefined ? '/api/admin/init/upload' : '/api/admin/img/upload';
     if (props.isFavicon) {
       r = r + '?favicon=true';
     }
@@ -110,6 +112,7 @@ export default function (props: {
                 onStart={handleUploadStart}
                 onFinish={handleUploadFinish}
                 url={dest}
+                authorization={authorization}
                 accept={IMAGE_UPLOAD_ACCEPT}
               />
               <UploadBtn
@@ -122,6 +125,7 @@ export default function (props: {
                 onStart={handleUploadStart}
                 onFinish={handleUploadFinish}
                 url={dest}
+                authorization={authorization}
                 accept={BROWSER_CROPPABLE_IMAGE_ACCEPT}
               />
             </Space>

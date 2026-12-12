@@ -27,27 +27,59 @@ function Test-ReparsePoint([string]$LiteralPath) {
   return [bool]($item.Attributes -band [IO.FileAttributes]::ReparsePoint)
 }
 
-function Protect-Secret([string]$LiteralPath, [bool]$IsDirectory = $false) {
-  try {
-    $currentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $rights = if ($IsDirectory) { '(OI)(CI)F' } else { '(F)' }
-    $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
-    $arguments = @(
-      $LiteralPath,
-      '/inheritance:r',
-      '/grant:r',
-      "*${currentSid}:$rights",
-      '*S-1-5-18:(F)',
-      '*S-1-5-32-544:(F)'
-    )
-    $result = & $icacls @arguments 2>&1
-    if ($LASTEXITCODE -ne 0) {
-      throw ($result -join [Environment]::NewLine)
+$trustedSids = @(
+  [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  'S-1-5-18'      # Local System
+  'S-1-5-32-544'  # Built-in Administrators
+) | Select-Object -Unique
+
+function Test-SecretAcl($Acl, [Security.AccessControl.InheritanceFlags]$Inheritance) {
+  if (-not $Acl.AreAccessRulesProtected -or
+      $Acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trustedSids) {
+    return $false
+  }
+  $grants = @{}
+  foreach ($rule in $Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+    $sid = $rule.IdentityReference.Value
+    if ($sid -notin $trustedSids -or $rule.IsInherited -or $rule.AccessControlType -ne 'Allow') {
+      return $false
+    }
+    if ($rule.FileSystemRights -eq 'FullControl' -and $rule.InheritanceFlags -eq $Inheritance -and
+        $rule.PropagationFlags -eq 'None') {
+      $grants[$sid] = $true
     }
   }
-  catch {
-    Write-Warning "Could not tighten the ACL for '$LiteralPath': $($_.Exception.Message)"
-    Write-Warning 'Keep the secrets directory on an NTFS volume protected by your Windows account.'
+  return $grants.Count -eq $trustedSids.Count
+}
+
+function Protect-Secret([string]$LiteralPath, [bool]$IsDirectory = $false) {
+  $item = Get-Item -LiteralPath $LiteralPath -Force
+  if ($item.PSIsContainer -ne $IsDirectory -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Invalid secret path: $LiteralPath"
+  }
+  $inheritance = [Security.AccessControl.InheritanceFlags]::None
+  if ($IsDirectory) {
+    $inheritance = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+  }
+  $acl = Get-Acl -LiteralPath $LiteralPath
+  if (Test-SecretAcl $acl $inheritance) { return }
+  if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trustedSids) {
+    throw "Untrusted owner of '$LiteralPath'. Check ownership before setting up MongoDB."
+  }
+
+  # Remove inherited and unrelated explicit grants. Apply the new DACL in one operation.
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($rule in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
+    $acl.RemoveAccessRuleSpecific($rule)
+  }
+  foreach ($sid in $trustedSids) {
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+      [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', $inheritance, 'None', 'Allow'
+    ))
+  }
+  Set-Acl -LiteralPath $LiteralPath -AclObject $acl -ErrorAction Stop
+  if (-not (Test-SecretAcl (Get-Acl -LiteralPath $LiteralPath) $inheritance)) {
+    throw "Could not verify the private ACL on '$LiteralPath'. Use an NTFS volume."
   }
 }
 
@@ -108,21 +140,37 @@ if ($existingFiles.Count -eq 0 -and $hasMongoData) {
   throw "Existing MongoDB data detected at '$mongoDataDirectory'. Run the migration before adding authentication."
 }
 
+Protect-Secret $secretDirectory $true
 $utf8WithoutBom = [Text.UTF8Encoding]::new($false)
 if ($existingFiles.Count -eq 0) {
-  if (-not (Test-Path -LiteralPath $secretDirectory)) {
-    [void](New-Item -ItemType Directory -Path $secretDirectory)
+  $created = @()
+  try {
+    # Check all three files while empty. CreateNew never replaces an existing credential.
+    foreach ($file in $secretFiles) {
+      [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write).Dispose()
+      $created += $file
+      Protect-Secret $file
+    }
+    $rootPassword = New-SecureHex
+    $appPassword = New-SecureHex
+    $encodedPassword = [Uri]::EscapeDataString($appPassword)
+    $appUri = "mongodb://zweiblog:${encodedPassword}@mongo:27017/zweiBlog?authSource=admin"
+
+    [IO.File]::WriteAllText($rootPasswordFile, $rootPassword, $utf8WithoutBom)
+    [IO.File]::WriteAllText($appPasswordFile, $appPassword, $utf8WithoutBom)
+    [IO.File]::WriteAllText($appUriFile, $appUri, $utf8WithoutBom)
   }
-  Protect-Secret $secretDirectory $true
-
-  $rootPassword = New-SecureHex
-  $appPassword = New-SecureHex
-  $encodedPassword = [Uri]::EscapeDataString($appPassword)
-  $appUri = "mongodb://zweiblog:${encodedPassword}@mongo:27017/zweiBlog?authSource=admin"
-
-  [IO.File]::WriteAllText($rootPasswordFile, $rootPassword, $utf8WithoutBom)
-  [IO.File]::WriteAllText($appPasswordFile, $appPassword, $utf8WithoutBom)
-  [IO.File]::WriteAllText($appUriFile, $appUri, $utf8WithoutBom)
+  catch {
+    foreach ($file in $created) {
+      Remove-Item -LiteralPath $file -Force -ErrorAction Continue
+    }
+    throw
+  }
+}
+else {
+  foreach ($file in $secretFiles) {
+    Protect-Secret $file
+  }
 }
 
 $rootPassword = [IO.File]::ReadAllText($rootPasswordFile, $utf8WithoutBom)
@@ -135,10 +183,6 @@ if ($rootPassword -cnotmatch '^[0-9a-f]{64}$' -or $appPassword -cnotmatch '^[0-9
 $expectedUri = "mongodb://zweiblog:$([Uri]::EscapeDataString($appPassword))@mongo:27017/zweiBlog?authSource=admin"
 if ($appUri -cne $expectedUri) {
   throw 'MongoDB application URI does not match the application password.'
-}
-
-foreach ($file in $secretFiles) {
-  Protect-Secret $file
 }
 
 Write-Host "MongoDB credentials are ready in '$secretDirectory' (existing values were not rotated)."

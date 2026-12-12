@@ -7,6 +7,7 @@ const makeController = () => {
     getByIdWithPassword: jest.fn().mockResolvedValue({ id: 7, content: 'unlocked' }),
   };
   const rateLimitProvider: any = {
+    consumeShared: jest.fn().mockResolvedValue({ allowed: true }),
     consume: jest.fn().mockResolvedValue({ allowed: true, remaining: 9, retryAfterSeconds: 900 }),
     clear: jest.fn().mockResolvedValue(undefined),
   };
@@ -31,22 +32,11 @@ describe('public article password rate limiting', () => {
     async (id) => {
       const { controller, articleProvider, rateLimitProvider, target } = makeController();
       await controller.getArticleByIdOrPathnameWithPassword(id, { password: 'secret' }, request);
-      expect(rateLimitProvider.consume).toHaveBeenNthCalledWith(
-        1,
+      expect(rateLimitProvider.consumeShared).toHaveBeenCalledWith(
         'content-password-global',
-        'site',
-        300,
-        900,
-      );
-      expect(rateLimitProvider.consume).toHaveBeenNthCalledWith(
-        2,
-        'content-password-ip',
         '203.0.113.7',
-        30,
-        900,
       );
-      expect(rateLimitProvider.consume).toHaveBeenNthCalledWith(
-        3,
+      expect(rateLimitProvider.consume).toHaveBeenCalledWith(
         'content-password',
         '203.0.113.7\0article:record-7',
         10,
@@ -76,7 +66,7 @@ describe('public article password rate limiting', () => {
   });
   it('rejects a fixed-scope limit before entity lookup or password verification', async () => {
     const { controller, articleProvider, rateLimitProvider } = makeController();
-    rateLimitProvider.consume.mockResolvedValue({ allowed: false, retryAfterSeconds: 123 });
+    rateLimitProvider.consumeShared.mockResolvedValue({ allowed: false, retryAfterSeconds: 123 });
     await expect(
       controller.getArticleByIdOrPathnameWithPassword('7', { password: 'guess' }, request),
     ).rejects.toMatchObject({ status: 429 });
@@ -89,7 +79,8 @@ describe('public article password rate limiting', () => {
     await expect(
       controller.getArticleByIdOrPathnameWithPassword('missing', { password: 'guess' }, request),
     ).resolves.toMatchObject({ data: null });
-    expect(rateLimitProvider.consume).toHaveBeenCalledTimes(2);
+    expect(rateLimitProvider.consumeShared).toHaveBeenCalledTimes(1);
+    expect(rateLimitProvider.consume).not.toHaveBeenCalled();
     expect(articleProvider.getByIdWithPassword).not.toHaveBeenCalled();
   });
 });

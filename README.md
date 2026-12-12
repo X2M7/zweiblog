@@ -211,7 +211,15 @@ sudo docker compose \
 - 前台：`https://你的域名/`
 - 后台：`https://你的域名/admin`
 
-按照初始化向导创建管理员并填写站点信息。站点 URL 必须包含协议，例如 `https://blog.example.com`；它会参与生成前台链接、RSS、站点地图和 HTTPS 域名校验。
+首次启动空数据库时，在服务器的 Compose 目录读取初始化密钥：
+
+```bash
+sudo docker compose exec zweiblog cat /var/log/init.key
+```
+
+通过 HTTPS 或本机地址进入初始化向导，粘贴密钥后创建管理员并填写站点信息。密钥每 30 分钟及服务重启时更新，过期时可在当前页面直接替换。初始化成功后密钥失效并删除，已初始化站点升级无需此步骤。原生部署从配置的 `log` 目录读取 `init.key`，此目录须在静态文件目录之外。自动化部署在初始化和初始化图片上传请求中使用 `Authorization: Bearer <初始化密钥>`，不要把密钥写入 URL。
+
+站点 URL 必须包含协议，例如 `https://blog.example.com`；它会参与生成前台链接、RSS、站点地图和 HTTPS 域名校验。
 
 ### 直接使用内置 Caddy 自动 HTTPS
 
@@ -241,7 +249,7 @@ sudo docker compose \
 基础 `docker-compose.yml` 不会启用容器内 TLS；只有这个覆盖文件会将 `ZWEI_BLOG_CADDY_HTTPS` 设置为 `on-demand` 并发布 443。随后：
 
 1. 将域名 A/AAAA 记录解析到服务器，并确认公网 80/443 可达。
-2. 先通过 `http://你的域名/admin` 完成初始化，把站点 URL 填为最终的 `https://你的域名`。
+2. 在本机执行 `ssh -N -L 127.0.0.1:8080:127.0.0.1:80 用户名@服务器`，经隧道打开 `http://localhost:8080/admin/init`，使用上面的密钥初始化，把站点 URL 填为最终的 `https://你的域名`。
 3. 在后台的 Caddy/HTTPS 设置中触发首次证书申请。
 4. 确认 `https://你的域名` 正常后，再按需开启 HTTP 自动跳转 HTTPS。
 
@@ -422,7 +430,7 @@ python3 scripts/zweiblog-update.py
 
 菜单支持从腾讯云或 GHCR 更新 GitHub 最新正式版、回滚上一镜像、清理更早的博客镜像。更新流程为：
 
-1. 检查发布版本、源代码差异、镜像版本与提交；先拉取镜像并固定摘要，核对现有 Compose 配置和挂载。
+1. 检查版本和源代码差异，按 GitHub Release 公布的双架构清单摘要拉取镜像，并核对镜像版本、提交、Compose 配置和挂载。v1.0.11 使用发布工作流已验证的固定摘要。更新版本缺少有效摘要时会在停机前退出。
 2. 暂停博客与原 MongoDB 容器，将数据、静态文件、凭据、Caddy 状态、日志、部署配置及 MongoDB 的 `configdb` 卷完整归档，校验归档后再启动原 MongoDB。
 3. 只替换博客容器，检查实际镜像、版本、健康状态与数据挂载。通过后记录当前版和更新前实际运行的上一版，再清理更早的 ZweiBlog 镜像。
 
@@ -558,7 +566,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-`patches/` 中的版本化补丁修正 Umi 3 的 Webpack 5 HTML 生成接口和 gzip 体积判断，并将旧 esbuild 加载器、CommonJS URL 解码调用和文档 Markdown 插件适配到安全版本，安装时由 pnpm 自动应用。升级相关工具时应同步检查补丁，并验证后台 HTML、JS/CSS 路径、编辑器 worker 和文档构建；不要直接修改 `node_modules`。
+`patches/` 中的版本化补丁修正 Umi 3 的 Webpack 5 HTML 生成接口和 gzip 体积判断，并将旧 esbuild 加载器、CommonJS URL 解码调用和文档 Markdown 插件适配到安全版本，同时保留旧工具的 glob 回调接口并移除后台未使用的浏览器 crypto 兼容包。安装时由 pnpm 自动应用。升级相关工具时应同步检查补丁，并验证后台 HTML、JS/CSS 路径、编辑器 worker 和文档构建；不要直接修改 `node_modules`。
 
 后台构建将 Monaco TypeScript worker 的 62 份标准库文本完整拆为 `ts-libs.<SHA-256>.js`，首次加载 worker 时同步读取，便于独立缓存；代码和数据仍分别遵守 1 MiB gzip 体积预算。部署时应一起更新整个后台构建目录。此改造增加一次资源请求，不删减语言功能，也不代表总下载量减少。升级 Monaco 时需复核 `packages/admin/config/loaders/monaco-typescript-libs.cjs`，并运行 `node --test scripts/monaco-worker-build.test.cjs`；适配器遇到不符合预期的标准库结构会终止构建。
 
@@ -579,8 +587,9 @@ pnpm security:audit
 ## 安全与隐私提示
 
 - 修改密码、通过恢复密钥重置密码或导入备份中的管理员凭据后，已有登录会话和 API Token 会立即失效，需要重新登录并重建集成凭据。
-- `pnpm security:audit` 要求生产依赖无已知漏洞、全部依赖无中危及以上漏洞。2026-11-20 审计生产依赖为 0 项告警，完整依赖树仍有开发/构建依赖中的 [elliptic 低危公告](https://github.com/advisories/GHSA-848j-6mx2-7j84)，上游尚无修复版本，未加入忽略列表。此前记录的 [deepmerge 公告](https://github.com/advisories/GHSA-gcqx-w48m-w2h4)已被撤销。后续仍需处理 elliptic 的依赖链，不能把当前结果理解为所有依赖已无漏洞。
+- `pnpm security:audit` 要求生产依赖无已知漏洞、全部依赖无中危及以上漏洞。2026-12-12 使用当前锁文件运行 `pnpm audit --prod` 和 `pnpm audit` 均为 0 项告警。该结果只覆盖当时已收录的依赖公告。
 - 初始化完成后使用高强度管理员密码，并定期备份。
+- 升级后，登录、内容密码、访问统计与评论图片上传的限流沿用现有全站主窗口计数，按 IP 和评论图片小时计数会重新开始。引用不存在分类的文章会隐藏正文和摘要，请在后台重新指定有效分类。未分类文章不受此项影响。
 - 早期 ZweiBlog 镜像的 Caddy 访问日志可能记录自定义 `Token` 请求头。若曾运行早期镜像或把访问日志发送给他人，应立即修改管理员密码以撤销现有登录会话，并在后台删除、重建所有 API Token；仅删除日志不能撤销已经泄露的凭据。
 - `secrets/`、`data/`、`log/`、`caddy/` 和 `.local-runtime/` 都不应提交到 Git；仓库的 [`.gitignore`](./.gitignore) 已排除默认运行目录，提交前仍应检查 `git status`。
 - 评论会处理 IP、IP 归属地和设备信息。公开站点应在隐私政策中说明用途、展示范围、保存周期和删除渠道。

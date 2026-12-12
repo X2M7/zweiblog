@@ -33,15 +33,8 @@ export class CommentImageUploadGuard implements CanActivate {
     const response = context.switchToHttp().getResponse();
     assertSameOriginCommentRequest(request);
     const ip = String(request.ip || request.socket?.remoteAddress || 'unknown').slice(0, 128);
-    for (const [scope, identity, max, seconds] of [
-      ['comment:image:global-hour', 'all', 100, 3600],
-      ['comment:image:global-day', 'all', 500, 86400],
-      ['comment:image:ip-hour', ip, 10, 3600],
-      ['comment:image:ip-day', ip, 30, 86400],
-    ] as const) {
-      const result = await this.limits.consume(scope, identity, max, seconds);
-      if (!result.allowed) throw new HttpException('Comment image upload limit reached', 429);
-    }
+    const result = await this.limits.consumeShared('comment:image:global-day', ip);
+    if (!result.allowed) throw new HttpException('Comment image upload limit reached', 429);
     const target = await this.comments.assertPublicTarget(request.query?.path);
     await this.images.assertCapacity();
     const disconnected = () => request.aborted || response.destroyed || response.writableEnded;

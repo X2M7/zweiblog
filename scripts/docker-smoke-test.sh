@@ -384,13 +384,24 @@ curl --fail --silent --show-error --max-time 20 \
 cmp --silent "${temp_root}/api-direct.json" "${temp_root}/api-caddy.json" ||
   fail 'the external API response differs from the direct port 3000 response'
 
-# Exercise the unauthenticated first-run upload endpoint with a real PNG. This
+# Only the setup key from this disposable container authorizes first-run requests.
+for route in init init/upload; do
+  status="$(curl --silent --show-error --max-time 20 --request POST \
+    --output /dev/null --write-out '%{http_code}' "${external_base}/api/admin/${route}")"
+  [[ "${status}" == 403 ]] || fail "unclaimed ${route} accepted a request without the setup key"
+done
+setup_key="$(docker exec "${app_container}" cat /var/log/init.key)"
+[[ "${setup_key}" =~ ^[0-9a-f]{64}$ ]] || fail 'invalid setup key'
+printf 'Authorization: Bearer %s\n' "${setup_key}" >"${temp_root}/setup-header"
+
+# Exercise the first-run upload endpoint with a real PNG. This
 # covers multipart parsing, image validation/conversion, Mongo metadata, the
 # local static volume, and Caddy's /static route without creating an admin.
 printf '%s' \
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' |
   openssl base64 -d -A >"${temp_root}/smoke.png"
 curl --fail --silent --show-error --max-time 30 \
+  --header "@${temp_root}/setup-header" \
   --form "file=@${temp_root}/smoke.png;type=image/png;filename=smoke.png" \
   "${external_base}/api/admin/init/upload" >"${temp_root}/upload.json"
 upload_path="$(node -e \
@@ -416,12 +427,14 @@ node -e \
   "${smoke_username}" "${smoke_credential}" "${external_base}" "${upload_path}" \
   >"${temp_root}/init-request.json"
 curl --fail --silent --show-error --max-time 30 \
+  --header "@${temp_root}/setup-header" \
   --header 'Content-Type: application/json' \
   --data-binary "@${temp_root}/init-request.json" \
   "${external_base}/api/admin/init" >"${temp_root}/init-response.json"
 node -e \
   "const fs=require('node:fs'),value=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));if(value?.statusCode!==200)process.exit(1)" \
   "${temp_root}/init-response.json" || fail 'the disposable deployment could not be initialized'
+docker exec "${app_container}" test ! -e /var/log/init.key || fail 'setup key file still exists'
 
 node -e \
   'const [username,password]=process.argv.slice(1);process.stdout.write(JSON.stringify({username,password,type:"account"}))' \
@@ -740,7 +753,7 @@ for _ in {1..20}; do
   sleep 1
 done
 [[ "${access_entry_found}" == 'true' ]] || fail 'Caddy did not write the marked access-log entry'
-if access_log_contains "${smoke_token}"; then
+if access_log_contains "${smoke_token}" || access_log_contains "${setup_key}"; then
   fail 'Caddy access log leaked a sensitive request token'
 fi
 

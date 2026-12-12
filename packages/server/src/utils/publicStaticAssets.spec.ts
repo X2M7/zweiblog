@@ -43,8 +43,8 @@ describe('public static roots and custom-page isolation', () => {
         {
           provide: CustomPageProvider,
           useValue: {
-            getCustomPageByPath: jest.fn(async (pathname: string) =>
-              pathname === '/site'
+            getCustomPageForRequest: jest.fn(async (pathname: string) =>
+              pathname === '/site' || pathname.startsWith('/site/')
                 ? { path: '/site', type: 'folder', sandboxMode: 'isolated' }
                 : null,
             ),

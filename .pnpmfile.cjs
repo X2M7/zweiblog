@@ -11,6 +11,12 @@ module.exports = {
         delete pkg.dependencies.globby;
         delete pkg.dependencies.ejs;
       }
+      // Umi registers every node-libs-browser shim, but the admin bundle uses
+      // no Node crypto API. Remove the unused fallback and its elliptic chain.
+      // The matching index.js patch leaves unsupported imports as build errors.
+      if (pkg.name === 'node-libs-browser' && pkg.version === '2.2.1' && pkg.dependencies) {
+        delete pkg.dependencies['crypto-browserify'];
+      }
       return pkg;
     },
   },

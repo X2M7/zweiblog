@@ -91,12 +91,6 @@ export async function setHttpsConfig(data) {
   });
 }
 
-export async function fetchInit(body) {
-  return request('/api/admin/init', {
-    method: 'POST',
-    data: body,
-  });
-}
 export async function searchArtclesByLink(link) {
   return request('/api/admin/article/searchByLink', {
     method: 'POST',

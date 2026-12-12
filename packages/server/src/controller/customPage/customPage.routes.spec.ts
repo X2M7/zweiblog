@@ -9,7 +9,7 @@ import {
 
 describe('custom page routes on Express 5', () => {
   let app: INestApplication;
-  const getCustomPageByPath = jest.fn();
+  const getCustomPageForRequest = jest.fn();
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -17,7 +17,7 @@ describe('custom page routes on Express 5', () => {
       providers: [
         {
           provide: CustomPageProvider,
-          useValue: { getCustomPageByPath },
+          useValue: { getCustomPageForRequest },
         },
       ],
     }).compile();
@@ -30,16 +30,17 @@ describe('custom page routes on Express 5', () => {
   });
 
   beforeEach(() => {
-    getCustomPageByPath.mockReset().mockResolvedValue(null);
+    getCustomPageForRequest.mockReset().mockResolvedValue(null);
   });
 
   it('matches nested native custom-page paths', async () => {
     await request(app.getHttpServer()).get('/c/site/assets/app.js').expect(404);
-    expect(getCustomPageByPath).toHaveBeenNthCalledWith(1, '/site/assets/app.js');
+    expect(getCustomPageForRequest).toHaveBeenCalledTimes(1);
+    expect(getCustomPageForRequest).toHaveBeenCalledWith('/site/assets/app.js');
   });
 
   it('serves complete HTML and JavaScript with the isolated sandbox by default', async () => {
-    getCustomPageByPath.mockResolvedValue({
+    getCustomPageForRequest.mockResolvedValue({
       path: '/latex',
       type: 'file',
       html: '<!doctype html><html><body><script>window.widgetReady = true</script></body></html>',
@@ -57,7 +58,7 @@ describe('custom page routes on Express 5', () => {
   });
 
   it('allows explicitly trusted pages to use same-origin browser APIs', async () => {
-    getCustomPageByPath.mockResolvedValue({
+    getCustomPageForRequest.mockResolvedValue({
       path: '/trusted-widget',
       type: 'file',
       html: '<script>localStorage.setItem("widget", "ready")</script>',

@@ -63,7 +63,7 @@ describe('CommentProvider public access boundary', () => {
     });
     articleModel.find.mockReturnValue(queryResult([]));
     articleModel.findOne.mockReturnValue(queryResult(null));
-    categoryModel.find.mockReturnValue(queryResult([]));
+    categoryModel.find.mockReturnValue(queryResult([{ name: 'public', private: false }]));
     categoryModel.findOne.mockReturnValue(queryResult(null));
   });
 
@@ -104,13 +104,17 @@ describe('CommentProvider public access boundary', () => {
   it.each([
     [{ id: 1, pathname: 'secret', category: 'public', private: true, hidden: false }, []],
     [{ id: 1, pathname: 'secret', category: 'secret', private: false, hidden: false }, ['secret']],
+    [{ id: 1, pathname: 'secret', category: 'renaming', private: false, hidden: false }, []],
     [{ id: 1, pathname: 'secret', category: 'public', private: false, hidden: true }, []],
   ])(
     'does not expose private, private-category or disallowed hidden article comments',
     async (article, privateCategories) => {
       articleModel.find.mockReturnValue(queryResult([article]));
       categoryModel.find.mockReturnValue(
-        queryResult(privateCategories.map((name) => ({ name, private: true }))),
+        queryResult([
+          { name: 'public' },
+          ...privateCategories.map((name) => ({ name, private: true })),
+        ]),
       );
       await expect(provider.assertPublicTarget('/post/secret')).rejects.toBeInstanceOf(
         NotFoundException,

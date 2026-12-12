@@ -23,7 +23,7 @@ import { version } from 'src/utils/loadConfig';
 import { CustomPageProvider } from 'src/provider/customPage/customPage.provider';
 import { encode } from 'js-base64';
 import { parseBoundedInteger, parseOptionalQueryString, parseQueryBoolean } from 'src/utils/query';
-import { RateLimitProvider } from 'src/provider/rateLimit/rateLimit.provider';
+import { RateLimitDecision, RateLimitProvider } from 'src/provider/rateLimit/rateLimit.provider';
 
 const PUBLIC_PAGE_SIZE_MAX = 100;
 const PUBLIC_BULK_EXPORT_LIMIT = 5_000;
@@ -71,8 +71,7 @@ export class PublicController {
       .slice(0, 128);
   }
 
-  private async enforceLimit(scope: string, identity: string, attempts: number, seconds: number) {
-    const limit = await this.rateLimitProvider.consume(scope, identity, attempts, seconds);
+  private assertAllowed(limit: RateLimitDecision) {
     if (!limit.allowed) {
       throw new HttpException({ statusCode: 429, retryAfter: limit.retryAfterSeconds }, 429);
     }
@@ -173,12 +172,13 @@ export class PublicController {
   ) {
     const ip = this.requestIp(req);
     // Fixed scopes precede entity lookup and cannot be spread across fake URLs.
-    await this.enforceLimit('content-password-global', 'site', 300, 15 * 60);
-    await this.enforceLimit('content-password-ip', ip, 30, 15 * 60);
+    this.assertAllowed(await this.rateLimitProvider.consumeShared('content-password-global', ip));
     const target = await this.articleProvider.resolvePasswordTarget(id);
     if (!target) return { statusCode: 200, data: null };
     const identity = `${ip}\0${target.identity}`;
-    await this.enforceLimit('content-password', identity, 10, 15 * 60);
+    this.assertAllowed(
+      await this.rateLimitProvider.consume('content-password', identity, 10, 15 * 60),
+    );
     const data = await this.articleProvider.getByIdWithPassword(id, body?.password, target);
     if (data) await this.rateLimitProvider.clear('content-password', identity);
     return {
@@ -205,8 +205,9 @@ export class PublicController {
     @Query('isNewByPath') isNewByPath: boolean,
     @Req() req: Request,
   ) {
-    await this.enforceLimit('viewer-global', 'site', 1000, 60);
-    await this.enforceLimit('viewer-ip', this.requestIp(req), 60, 60);
+    this.assertAllowed(
+      await this.rateLimitProvider.consumeShared('viewer-global', this.requestIp(req)),
+    );
     const refer = req.headers.referer;
     if (!refer) {
       throw new BadRequestException('A same-origin referrer is required');

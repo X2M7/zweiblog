@@ -23,7 +23,7 @@ const makeProvider = () => {
   articleModel.updateOne = jest.fn().mockResolvedValue({ acknowledged: true });
 
   const categoryModel: any = {
-    findOne: jest.fn().mockReturnValue(queryResult(null)),
+    findOne: jest.fn().mockReturnValue(queryResult({ name: 'notes', private: false })),
     updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
   };
   const metaProvider: any = {
@@ -134,6 +134,25 @@ describe('ArticleProvider content password security', () => {
     expect(result._id).toBeUndefined();
     expect(result.deleted).toBeUndefined();
   });
+
+  it.each([true, false])(
+    'denies a password read with an unresolved category (private=%s)',
+    async (isPrivate) => {
+      const { provider, articleModel, categoryModel } = makeProvider();
+      articleModel.findOne.mockReturnValue(
+        queryResult({
+          id: 7,
+          category: 'renaming',
+          content: 'protected body',
+          private: isPrivate,
+          password: 'legacy-secret',
+        }),
+      );
+      categoryModel.findOne.mockReturnValue(queryResult(null));
+      await expect(provider.getByIdWithPassword('7', 'legacy-secret')).resolves.toBeNull();
+      expect(articleModel.updateOne).not.toHaveBeenCalled();
+    },
+  );
 
   it('uses and migrates a private category password before the article password', async () => {
     const { provider, articleModel, categoryModel } = makeProvider();

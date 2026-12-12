@@ -42,23 +42,18 @@ export class PublicCustomPageController {
       throw new HttpException('Invalid path', 400);
     }
 
-    let currentPage = null;
-    let pageSegmentCount = 0;
-    for (let i = requestSegments.length; i > 0; i -= 1) {
-      const candidate = normalizeManagedPath(requestSegments.slice(0, i).join('/'));
-      currentPage = await this.customPageProvider.getCustomPageByPath(candidate);
-      if (currentPage) {
-        pageSegmentCount = i;
-        break;
-      }
-    }
-
+    if (!requestSegments.length) throw new HttpException('Not found', 404);
+    const normalizedPath = normalizeManagedPath(requestPath);
+    const currentPage = await this.customPageProvider.getCustomPageForRequest(normalizedPath);
     if (!currentPage) {
       throw new HttpException('Not found', 404);
     }
 
     setCustomPageSecurityHeaders(res, currentPage.sandboxMode);
-    const remainingSegments = requestSegments.slice(pageSegmentCount);
+    const remainingSegments = normalizedPath
+      .slice(currentPage.path.length)
+      .split('/')
+      .filter(Boolean);
 
     if (currentPage.type === 'file') {
       if (!currentPage.html || remainingSegments.length) {

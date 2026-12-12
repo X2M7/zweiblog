@@ -18,7 +18,7 @@ const makeProvider = () => {
   const articleModel: any = {
     find: jest.fn().mockReturnValue(queryResult([])),
     findOne: jest.fn().mockReturnValue(queryResult(null)),
-    count: jest.fn().mockReturnValue(queryResult(0)),
+    countDocuments: jest.fn().mockReturnValue(queryResult(0)),
   };
   const categoryModel: any = {
     find: jest.fn().mockReturnValue(queryResult([])),
@@ -98,7 +98,7 @@ describe('ArticleProvider public localized privacy', () => {
     articleModel.find.mockReturnValue(
       queryResult([{ ...protectedArticle, private: false, category: 'public' }]),
     );
-    articleModel.count.mockReturnValue(queryResult(1));
+    articleModel.countDocuments.mockReturnValue(queryResult(1));
     categoryModel.find.mockReturnValue(queryResult([]));
 
     const result = await provider.getByOption(
@@ -118,8 +118,8 @@ describe('ArticleProvider public localized privacy', () => {
     const { provider, articleModel, categoryModel } = makeProvider();
     const article = { ...protectedArticle, private: false };
     articleModel.find.mockReturnValue(queryResult([article]));
-    articleModel.count.mockReturnValue(queryResult(1));
-    categoryModel.find.mockReturnValue(queryResult([{ name: 'locked' }]));
+    articleModel.countDocuments.mockReturnValue(queryResult(1));
+    categoryModel.find.mockReturnValue(queryResult([{ name: 'locked', private: true }]));
 
     const result = await provider.getByOption({ page: 1, pageSize: 5 } as any, true);
 
@@ -134,6 +134,7 @@ describe('ArticleProvider public localized privacy', () => {
   it.each([
     ['article privacy', { ...protectedArticle, private: true }, null],
     ['category privacy', { ...protectedArticle, private: false }, { private: true }],
+    ['unresolved category', { ...protectedArticle, private: false }, null],
   ])(
     'redacts localized summaries in detail responses protected by %s',
     async (_, article, category) => {
@@ -167,19 +168,49 @@ describe('ArticleProvider public localized privacy', () => {
       queryResult([
         publicArticle,
         { ...protectedArticle, id: 2, private: true, category: 'public' },
-        { ...protectedArticle, id: 3, private: false, category: 'locked' },
+        { ...publicArticle, id: 3, category: 'locked' },
+        { ...publicArticle, id: 4, category: 'renaming' },
+        { ...publicArticle, id: 5, category: undefined },
       ]),
     );
-    categoryModel.find.mockReturnValue(queryResult([{ name: 'locked' }]));
+    categoryModel.find.mockReturnValue(
+      queryResult([
+        { name: 'public', private: false },
+        { name: 'locked', private: true },
+      ]),
+    );
 
     const result = await provider.searchByString('needle', false);
 
-    expect(result).toEqual([publicArticle]);
+    expect(result.map((article) => article.id)).toEqual([1, 5]);
     const filter = articleModel.find.mock.calls[0][0];
     expect(filter.$and).toContainEqual({
       $or: [{ private: false }, { private: { $exists: false } }],
     });
-    expect(filter.$and).toContainEqual({ category: { $nin: ['locked'] } });
+    expect(filter.$and).toContainEqual({ category: { $in: [null, '', 'public'] } });
+  });
+
+  it('redacts an interrupted move without hiding uncategorized or known public articles', async () => {
+    const { provider, articleModel, categoryModel } = makeProvider();
+    const rows = ['renaming', '', undefined, 'public'].map((category, id) => ({
+      ...protectedArticle,
+      id,
+      category,
+      private: false,
+    }));
+    articleModel.find.mockReturnValue(queryResult(rows));
+    categoryModel.find.mockReturnValue(queryResult([{ name: 'public' }]));
+
+    const result = await provider.getByOption({ page: 1, pageSize: 10 } as any, true);
+    expect(result.articles[0].private).toBe(true);
+    for (const field of ['content', 'contentEn', 'summary', 'summaryEn']) {
+      expect(result.articles[0]).not.toHaveProperty(field);
+      for (const record of result.articles.slice(1)) {
+        expect(record[field]).toEqual(protectedArticle[field]);
+      }
+    }
+    const admin = await provider.getByOption({ page: 1, pageSize: 10 } as any, false);
+    expect(admin.articles[0].content).toEqual(protectedArticle.content);
   });
 
   it.each([

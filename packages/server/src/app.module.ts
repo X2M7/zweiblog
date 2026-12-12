@@ -83,7 +83,6 @@ import { Pipeline, PipelineSchema } from './scheme/pipeline.schema';
 import { PipelineProvider } from './provider/pipeline/pipeline.provider';
 import { PipelineController } from './controller/admin/pipeline/pipeline.controller';
 import { TokenController } from './controller/admin/token/token.controller';
-import { initJwt } from './utils/initJwt';
 import { NotInitializedGuard } from './provider/auth/notInitialized.guard';
 import { Comment, CommentSchema } from './scheme/comment.schema';
 import { CommentProvider } from './provider/comment/comment.provider';
@@ -129,7 +128,8 @@ import { Tag, TagSchema } from './scheme/tag.schema';
     JwtModule.registerAsync({
       useFactory: async () => {
         return {
-          secret: await initJwt(),
+          // Bootstrap loads the same key used by JwtStrategy before creating Nest.
+          secret: global.jwtSecret,
           signOptions: {
             expiresIn: 3600 * 24 * 7,
           },

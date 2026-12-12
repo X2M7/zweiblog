@@ -12,6 +12,7 @@ import { Connection, Model, Types } from 'mongoose';
 import { config } from 'src/config';
 import { Article, ArticleDocument } from 'src/scheme/article.schema';
 import { Category, CategoryDocument } from 'src/scheme/category.schema';
+import { getPublicCategoryNames, isUncategorized } from '../category/categoryAccess';
 import { Comment, CommentDocument } from 'src/scheme/comment.schema';
 import { CommentReaction, CommentReactionDocument } from 'src/scheme/commentReaction.schema';
 import {
@@ -162,21 +163,9 @@ export class CommentProvider {
       .maxTimeMS(2_000)
       .exec();
 
-    const privateCategoryNames = new Set<string>();
-    if (publicOnly && articles.length > 0) {
-      const categoryNames = [
-        ...new Set(articles.map((article) => String(article.category || '')).filter(Boolean)),
-      ];
-      if (categoryNames.length > 0) {
-        const privateCategories = await this.categoryModel
-          .find({ name: { $in: categoryNames }, private: true }, { name: 1, _id: 0 })
-          .lean()
-          .maxTimeMS(2_000)
-          .exec();
-        for (const category of privateCategories) privateCategoryNames.add(category.name);
-      }
-    }
-
+    const publicNames = publicOnly
+      ? await getPublicCategoryNames(this.categoryModel, articles)
+      : null;
     const hiddenAllowed = String(siteInfo?.allowOpenHiddenPostByUrl ?? 'false') === 'true';
     for (const entry of postEntries) {
       const identifier = entry.match[1];
@@ -196,7 +185,7 @@ export class CommentProvider {
       if (
         publicOnly &&
         (Boolean(article.private) ||
-          privateCategoryNames.has(String(article.category || '')) ||
+          (!isUncategorized(article.category) && !publicNames.has(article.category)) ||
           (Boolean(article.hidden) && !hiddenAllowed))
       ) {
         continue;
@@ -243,13 +232,13 @@ export class CommentProvider {
       .maxTimeMS(2_000)
       .exec();
     if (!article) throw new NotFoundException('Comment target is unavailable');
-    const privateCategory = await this.categoryModel
-      .findOne({ name: article.category, private: true }, { _id: 1 })
-      .lean()
-      .maxTimeMS(2_000)
-      .exec();
+    const publicNames = await getPublicCategoryNames(this.categoryModel, [article]);
     const hiddenAllowed = String(siteInfo?.allowOpenHiddenPostByUrl ?? 'false') === 'true';
-    if (article.private || privateCategory || (article.hidden && !hiddenAllowed)) {
+    if (
+      article.private ||
+      (!isUncategorized(article.category) && !publicNames.has(article.category)) ||
+      (article.hidden && !hiddenAllowed)
+    ) {
       throw new NotFoundException('Comment target is unavailable');
     }
     const path = `/post/${articleId}`;

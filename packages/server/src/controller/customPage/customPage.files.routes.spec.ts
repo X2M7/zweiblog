@@ -12,7 +12,7 @@ describe('multi-file custom-page HTTP responses', () => {
   let app: INestApplication;
   let temporaryStaticPath: string;
   const originalStaticPath = config.staticPath;
-  const getCustomPageByPath = jest.fn();
+  const getCustomPageForRequest = jest.fn();
   const pdf = Buffer.from('%PDF-1.7\n0123456789abcdefghijklmnopqrstuvwxyz\n%%EOF');
 
   beforeAll(async () => {
@@ -28,14 +28,14 @@ describe('multi-file custom-page HTTP responses', () => {
     writeFileSync(join(pageRoot, 'manual.pdf'), pdf);
     config.staticPath = temporaryStaticPath;
 
-    getCustomPageByPath.mockImplementation(async (pathname: string) => {
-      if (pathname !== '/site') return null;
+    getCustomPageForRequest.mockImplementation(async (pathname: string) => {
+      if (pathname !== '/site' && !pathname.startsWith('/site/')) return null;
       return { path: '/site', type: 'folder', sandboxMode: 'isolated' };
     });
 
     const module = await Test.createTestingModule({
       controllers: [PublicCustomPageController],
-      providers: [{ provide: CustomPageProvider, useValue: { getCustomPageByPath } }],
+      providers: [{ provide: CustomPageProvider, useValue: { getCustomPageForRequest } }],
     }).compile();
     app = module.createNestApplication();
     await app.init();
@@ -126,22 +126,22 @@ describe('multi-file custom-page HTTP responses', () => {
   });
 
   it('uses the same 4096-byte and 64-segment envelope as project uploads', async () => {
-    getCustomPageByPath.mockClear();
+    getCustomPageForRequest.mockClear();
     await request(app.getHttpServer())
       .get(`/c/${'a'.repeat(1025)}`)
       .expect(404);
-    expect(getCustomPageByPath).toHaveBeenCalledTimes(1);
+    expect(getCustomPageForRequest).toHaveBeenCalledTimes(1);
 
-    getCustomPageByPath.mockClear();
+    getCustomPageForRequest.mockClear();
     await request(app.getHttpServer())
       .get(`/c/${Array(65).fill('x').join('/')}`)
       .expect(400);
-    expect(getCustomPageByPath).not.toHaveBeenCalled();
+    expect(getCustomPageForRequest).not.toHaveBeenCalled();
 
-    getCustomPageByPath.mockClear();
+    getCustomPageForRequest.mockClear();
     await request(app.getHttpServer())
       .get(`/c/${'a'.repeat(4097)}`)
       .expect(400);
-    expect(getCustomPageByPath).not.toHaveBeenCalled();
+    expect(getCustomPageForRequest).not.toHaveBeenCalled();
   });
 });

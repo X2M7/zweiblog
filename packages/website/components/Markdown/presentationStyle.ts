@@ -265,12 +265,16 @@ const DECLARATIONS = [
 
 const DECLARATION_PATTERN = new RegExp(`^(?:${DECLARATIONS})$`, 'i');
 
-export function isSafePresentationStyle(value: unknown): boolean {
+// Preserve ordinary responsive iframe sizing without allowing positioning,
+// generated URLs, or other CSS that could cover the blog UI.
+const IFRAME_DECLARATION = /^(?:display\s*:\s*(?:block|inline-block)|(?:width|min-width|max-width|height|min-height|max-height)\s*:\s*(?:0|\d+(?:\.\d+)?(?:px|%|rem|em|vw|vh))|border\s*:\s*(?:0|none)|border-radius\s*:\s*(?:0|\d+(?:\.\d+)?(?:px|%|rem|em))|overflow(?:-x|-y)?\s*:\s*(?:auto|hidden|scroll|visible))$/i;
+
+function validateDeclarations(value: unknown, rule: RegExp): boolean {
   if (typeof value !== 'string' || value.length === 0 || value.length > 4096) return false;
   const declarations = value.split(';');
   if (declarations[declarations.length - 1].trim() === '') declarations.pop();
   if (declarations.length === 0 || declarations.length > 64) return false;
-  return declarations.every((declaration) => DECLARATION_PATTERN.test(declaration.trim()));
+  return declarations.every((declaration) => rule.test(declaration.trim()));
 }
 
 // hast-util-sanitize accepts RegExp rules and invokes .test() on each value.
@@ -279,16 +283,21 @@ export function isSafePresentationStyle(value: unknown): boolean {
 // The fallback expression rejects nonempty values if a future consumer uses
 // .exec() or serializes the expression instead; renderer tests cover integration.
 class PresentationStylePattern extends RegExp {
-  constructor() {
+  constructor(private readonly rule: RegExp) {
     super('^$');
   }
 
   test(value: string): boolean {
-    return isSafePresentationStyle(value);
+    return validateDeclarations(value, this.rule);
   }
 }
 
-export const SAFE_PRESENTATION_STYLE = new PresentationStylePattern();
+export const SAFE_PRESENTATION_STYLE = new PresentationStylePattern(DECLARATION_PATTERN);
+export const SAFE_IFRAME_STYLE = new PresentationStylePattern(IFRAME_DECLARATION);
+
+export function isSafePresentationStyle(value: unknown): boolean {
+  return validateDeclarations(value, DECLARATION_PATTERN);
+}
 
 // iframe keeps its independent, narrower policy. No global style permission.
 export const PRESENTATION_STYLE_TAGS = [

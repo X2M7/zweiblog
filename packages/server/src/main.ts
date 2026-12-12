@@ -78,12 +78,19 @@ async function bootstrap() {
   if (process.env.NODE_ENV !== 'production' || process.env.ZWEI_BLOG_ENABLE_SWAGGER === 'true') {
     const config = new DocumentBuilder()
       .setTitle('ZweiBlog API Reference')
+      .addBearerAuth({ type: 'http', scheme: 'bearer', description: '首次初始化使用 init.key' })
       .setDescription('API Token 请在后台设置页面获取，请添加到请求头的 token 字段中进行鉴权。')
       .setVersion('1.0')
       .build();
     const document = SwaggerModule.createDocument(app, config);
     SwaggerModule.setup('swagger', app, document);
   }
+  const initProvider = app.get(InitProvider);
+  const initialized = await initProvider.checkHasInited();
+  if (!initialized) {
+    initProvider.initializationKey.start(globalConfig.log, globalConfig.staticPath);
+  }
+
   // Containers keep the historic all-interface default. Native development
   // can opt into loopback-only binding so the admin API is not exposed to the
   // local network merely by starting the project.
@@ -98,10 +105,9 @@ async function bootstrap() {
     process.exit();
   });
 
-  const initProvider = app.get(InitProvider);
   await initProvider.initVersion();
   await initProvider.initRestoreKey();
-  if (await initProvider.checkHasInited()) {
+  if (initialized) {
     // 新版本自动启动图床压缩功能
     await initProvider.washStaticSetting();
     // 老版本自定义数据洗一下

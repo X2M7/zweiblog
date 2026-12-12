@@ -40,12 +40,10 @@ ZweiBlog 自 `v0.42.0` 已舍弃 `ZWEI_BLOG_ALLOW_DOMAINS` 环境变量，如果
 
 ## 开启了 https 重定向后关不掉
 
-现在有脚本可以一键重置 https 设置啦！
-
-如果你是用的一件脚本安装的，那么重新加载一遍最新版脚本，在里面选择重置 https 设置即可。
+如果使用管理脚本安装，请在已核对的[正式发布源码](https://github.com/X2M7/zweiblog/releases/latest)根目录执行：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/X2M7/zweiblog/main/scripts/zweiblog.sh -o zweiblog.sh && chmod +x zweiblog.sh && ./zweiblog.sh
+sudo bash scripts/zweiblog.sh reset_https
 ```
 
 如果你是自己用 docker 部署的运行下面的命令即可：

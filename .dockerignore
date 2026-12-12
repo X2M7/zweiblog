@@ -8,6 +8,9 @@ README.md
 dist
 staticFolder
 logs
+**/init.key
+**/init.key.*
+**/restore.key
 .local-runtime
 docker-compose/.env
 docker-compose/secrets

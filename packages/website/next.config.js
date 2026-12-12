@@ -81,6 +81,37 @@ const getCdnUrl = () => {
 module.exports = withBundleAnalyzer({
   reactStrictMode: true,
   ...outputMode,
+  // Next traces optional compiler backends through its server loader. The
+  // standalone server executes prebuilt pages and still needs sharp for images.
+  outputFileTracingExcludes: {
+    'next-server': [
+      '**/node_modules/@swc/core*/**',
+      '**/node_modules/@esbuild/**',
+      '**/node_modules/esbuild/**',
+      '**/node_modules/typescript/**',
+      '**/node_modules/webpack/**',
+      '**/node_modules/sass/**',
+    ],
+  },
+  webpack(config, { isServer }) {
+    // The public site only mounts ByteMD's React Viewer. ByteMD 1.21's
+    // shared entry eagerly imports the editor even when it is unused.
+    // Scope this to its client module; the admin editor is built separately.
+    if (!isServer) {
+      config.module.rules.push({
+        test: /[\\/]bytemd[\\/]dist[\\/]index\.mjs$/,
+        resolve: {
+          alias: {
+            'codemirror-ssr': false,
+            'tippy.js': false,
+            'select-files': false,
+            'word-count': false,
+          },
+        },
+      });
+    }
+    return config;
+  },
   async headers() {
     return [
       {

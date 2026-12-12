@@ -1,5 +1,5 @@
-import { createConnection, Connection } from 'mongoose';
-import { randomUUID } from 'node:crypto';
+import { connectTestMongo } from '../../../test/mongo';
+import { Connection } from 'mongoose';
 import { VisitProvider } from './visit.provider';
 import { VisitSchema } from 'src/scheme/visit.schema';
 import { ViewerSchema } from 'src/scheme/viewer.schema';
@@ -16,10 +16,7 @@ describeMongo('cumulative visits with real MongoDB', () => {
   let model: any;
   let provider: VisitProvider;
   beforeAll(async () => {
-    connection = await createConnection(process.env.ZWEIBLOG_TEST_MONGO_URI, {
-      dbName: `zweiblog_security_test_${randomUUID().replace(/-/g, '')}`,
-      serverSelectionTimeoutMS: 5000,
-    }).asPromise();
+    connection = await connectTestMongo();
     model = connection.model('Visit', VisitSchema);
     await model.init();
     provider = new VisitProvider(model);

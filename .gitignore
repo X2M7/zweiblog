@@ -157,6 +157,9 @@ log/**
 /.local-runtime/
 
 # Local Docker Compose runtime state and credentials
+init.key
+init.key.*
+restore.key
 /docker-compose/secrets/
 /docker-compose/data/
 /docker-compose/log/

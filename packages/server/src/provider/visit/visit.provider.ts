@@ -29,7 +29,9 @@ export class VisitProvider {
       $inc: { viewer: 1, visited: isNew ? 1 : 0 },
       $set: { date: dayjs().format('YYYY-MM-DD'), lastVisitedTime: new Date() },
     };
-    const existing = await this.visitModel.findOneAndUpdate(query, update, { new: true }).exec();
+    const existing = await this.visitModel
+      .findOneAndUpdate(query, update, { returnDocument: 'after' })
+      .exec();
     if (existing) return existing;
 
     const initial = await this.seedFor(pathname, seed);
@@ -57,12 +59,12 @@ export class VisitProvider {
               },
             },
           ],
-          { upsert: true, new: true },
+          { upsert: true, returnDocument: 'after', updatePipeline: true },
         )
         .exec();
     } catch (error: any) {
       if (error?.code !== 11000) throw error;
-      return this.visitModel.findOneAndUpdate(query, update, { new: true }).exec();
+      return this.visitModel.findOneAndUpdate(query, update, { returnDocument: 'after' }).exec();
     }
   }
 
@@ -71,7 +73,7 @@ export class VisitProvider {
       .findOneAndUpdate(
         { pathname, aggregate: true },
         { $set: { date: dayjs().format('YYYY-MM-DD'), viewer, visited } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       )
       .exec();
   }

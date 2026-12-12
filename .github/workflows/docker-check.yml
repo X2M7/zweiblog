@@ -112,7 +112,6 @@ jobs:
         run: pnpm audit --prod
 
       - name: Audit development and build dependencies
-        # Remaining unpatched low-severity build-tool advisories are documented in README.
         run: pnpm audit --audit-level=moderate
 
   build:

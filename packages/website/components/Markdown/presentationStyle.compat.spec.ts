@@ -129,6 +129,16 @@ describe('safe article HTML presentation styles', () => {
     expect(render(`<div style="${style}">content</div>`)).not.toContain('style=');
   });
 
+  it('bounds iframe styles and requires declaration separators', () => {
+    for (const style of [
+      'width:100%height:50px',
+      'border:0;'.repeat(65),
+      ' '.repeat(4096) + 'border:0',
+    ]) {
+      expect(render('<iframe src="/c/demo" style="' + style + '"></iframe>')).not.toContain('style=');
+    }
+  });
+
   it('does not expand iframe styles', () => {
     const html = render('<iframe src="/c/demo" style="color:teal; font-weight:bold"></iframe>');
     expect(html).toContain('<iframe');

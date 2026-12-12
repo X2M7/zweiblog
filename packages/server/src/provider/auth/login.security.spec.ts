@@ -2,7 +2,11 @@ import { LoginGuard } from './login.guard';
 import { LocalStrategy } from './local.strategy';
 
 const make = () => {
-  const limits: any = { consume: jest.fn().mockResolvedValue({ allowed: true }), clear: jest.fn() };
+  const limits: any = {
+    consumeShared: jest.fn().mockResolvedValue({ allowed: true }),
+    consume: jest.fn().mockResolvedValue({ allowed: true }),
+    clear: jest.fn(),
+  };
   const settings: any = {
     getLoginSetting: jest
       .fn()
@@ -32,6 +36,7 @@ describe('body-only login credentials', () => {
     await expect(guard.validateRequest(req)).rejects.toMatchObject({ status: 400 });
     await expect(strategy.validate(req, 'owner', 'guess')).rejects.toMatchObject({ status: 400 });
     expect(auth.validateUser).not.toHaveBeenCalled();
+    expect(limits.consumeShared).not.toHaveBeenCalled();
     expect(limits.consume).not.toHaveBeenCalled();
   });
   it('reads the same username and password for limiting and authentication', async () => {
@@ -55,27 +60,19 @@ describe('fixed login abuse budgets', () => {
   it('checks the site and IP budgets before settings or username buckets', async () => {
     const { guard, settings, limits } = make();
     await guard.validateRequest(request({ username: 'owner', password: 'secret' }));
-    expect(limits.consume.mock.calls.map((call) => call[0])).toEqual([
-      'login-global',
-      'login-ip',
-      'login',
-    ]);
-    expect(limits.consume).toHaveBeenNthCalledWith(1, 'login-global', 'site', 300, 60);
-    expect(limits.consume).toHaveBeenNthCalledWith(2, 'login-ip', '203.0.113.5', 30, 60);
-    expect(limits.consume.mock.invocationCallOrder[1]).toBeLessThan(
+    expect(limits.consumeShared).toHaveBeenCalledWith('login-global', '203.0.113.5');
+    expect(limits.consumeShared.mock.invocationCallOrder[0]).toBeLessThan(
       settings.getLoginSetting.mock.invocationCallOrder[0],
     );
   });
   it('rejects the fixed IP limit without creating arbitrary username buckets', async () => {
     const { guard, settings, limits } = make();
-    limits.consume
-      .mockResolvedValueOnce({ allowed: true })
-      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 60 });
+    limits.consumeShared.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 60 });
     await expect(
       guard.validateRequest(request({ username: 'random-account', password: 'guess' })),
     ).rejects.toMatchObject({ status: 429 });
     expect(settings.getLoginSetting).not.toHaveBeenCalled();
-    expect(limits.consume).toHaveBeenCalledTimes(2);
+    expect(limits.consume).not.toHaveBeenCalled();
   });
   it('keeps fixed budgets when optional account retry limiting is disabled', async () => {
     const { guard, settings, limits } = make();
@@ -83,6 +80,7 @@ describe('fixed login abuse budgets', () => {
     await expect(
       guard.validateRequest(request({ username: 'owner', password: 'secret' })),
     ).resolves.toBe(true);
-    expect(limits.consume.mock.calls.map((call) => call[0])).toEqual(['login-global', 'login-ip']);
+    expect(limits.consumeShared).toHaveBeenCalledWith('login-global', '203.0.113.5');
+    expect(limits.consume).not.toHaveBeenCalled();
   });
 });

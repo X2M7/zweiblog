@@ -107,7 +107,7 @@ export class DraftProvider {
     }
   }
 
-  async getByOption(option: SearchDraftOption): Promise<{ drafts: Draft[]; total: number }> {
+  async getByOption(option: SearchDraftOption) {
     const query: any = {};
     const $and: any = [
       {
@@ -171,7 +171,7 @@ export class DraftProvider {
       .skip(option.pageSize * option.page - option.pageSize)
       .limit(option.pageSize)
       .exec();
-    const total = await this.draftModel.count(query).exec();
+    const total = await this.draftModel.countDocuments(query).exec();
 
     return {
       drafts,

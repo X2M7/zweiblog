@@ -15,6 +15,7 @@ import { MetaProvider } from '../meta/meta.provider';
 import { VisitProvider } from '../visit/visit.provider';
 import { sleep } from 'src/utils/sleep';
 import { CategoryDocument } from 'src/scheme/category.schema';
+import { getPublicCategoryNames, isUncategorized } from '../category/categoryAccess';
 import { escapeRegexLiteral } from 'src/utils/safeRegex';
 import {
   hashContentPassword,
@@ -256,26 +257,7 @@ export class ArticleProvider {
   }
 
   private protectedPublicArticle(article: any): Record<string, any> {
-    const result = this.articleRecord(article);
-    const hasEnglishVersion = this.hasCompleteEnglishVersion(result);
-    delete result.content;
-    delete result.contentEn;
-    delete result.summary;
-    delete result.summaryEn;
-    delete result.password;
-    result.private = true;
-    return { ...result, hasEnglishVersion };
-  }
-
-  private publicNeighbor(article: any): Record<string, any> {
-    const result = this.articleRecord(article);
-    const hasEnglishVersion = this.hasCompleteEnglishVersion(result);
-    delete result.content;
-    delete result.contentEn;
-    delete result.summary;
-    delete result.summaryEn;
-    delete result.password;
-    return { ...result, hasEnglishVersion };
+    return { ...this.publicListArticle(article), private: true };
   }
 
   toPublic(oldArticles: Article[]) {
@@ -604,11 +586,7 @@ export class ArticleProvider {
         ],
       });
     }
-    return await this.articleModel
-      .find({
-        $and,
-      })
-      .count();
+    return this.articleModel.countDocuments({ $and }).exec();
   }
 
   getView(view: ArticleView) {
@@ -674,36 +652,15 @@ export class ArticleProvider {
       : articles;
   }
 
-  /** Public exports must apply category protection before receiving any body. */
-  async getAllForPublicFeed(): Promise<Record<string, any>[]> {
-    const articles = await this.getAll('public', false, false);
+  /** Resolve policies after loading articles, including when a rename is in progress. */
+  private async applyPublicPrivacy(articles: Article[]): Promise<Record<string, any>[]> {
     const records = articles.map((article) => this.articleRecord(article));
-    const categoryNames = Array.from(
-      new Set(
-        records
-          .map((article) => article.category)
-          .filter((name): name is string => typeof name === 'string' && Boolean(name.trim())),
-      ),
-    );
-    // Query all referenced categories, not just private ones: a missing
-    // category cannot safely establish that its former articles are public.
-    const categories = categoryNames.length
-      ? await this.categoryModal
-          .find({ name: { $in: categoryNames } }, { name: 1, private: 1, _id: 0 })
-          .lean()
-          .exec()
-      : [];
-    const categoriesByName = new Map(categories.map((category) => [category.name, category]));
-
+    const publicNames = await getPublicCategoryNames(this.categoryModal, records);
     return records.map((article) => {
-      // Legacy uncategorized articles remain public. A nonempty reference
-      // must resolve successfully; failures above propagate to the publisher.
-      const hasCategory =
-        typeof article.category === 'string'
-          ? Boolean(article.category.trim())
-          : article.category !== undefined && article.category !== null;
-      const category = categoriesByName.get(article.category);
-      if (article.private || (hasCategory && (!category || category.private))) {
+      if (
+        article.private ||
+        (!isUncategorized(article.category) && !publicNames.has(article.category))
+      ) {
         return this.protectedPublicArticle(article);
       }
       delete article.password;
@@ -711,8 +668,12 @@ export class ArticleProvider {
     });
   }
 
+  async getAllForPublicFeed(): Promise<Record<string, any>[]> {
+    return this.applyPublicPrivacy(await this.getAll('public', false, false));
+  }
+
   /** Only call from the AdminGuard-protected backup controller. */
-  async exportForBackup(): Promise<Article[]> {
+  async exportForBackup() {
     return this.articleModel
       .find(
         {
@@ -877,7 +838,6 @@ export class ArticleProvider {
     if (option.withWordCount) {
       view = isPublic ? this.publicView : this.adminView;
     }
-    let articlesQuery = this.articleModel.find(query, view).sort(sort);
     if (isPublic && option.pageSize != -1) {
       // Match the previous public ordering without loading and sorting the
       // whole collection in application memory.
@@ -885,43 +845,19 @@ export class ArticleProvider {
         ['top', -1],
         ...Object.entries(sort).filter(([key]) => key !== 'top'),
       ]);
-      articlesQuery = this.articleModel.find(query, view).sort(sort);
     }
+    let articlesQuery = this.articleModel.find(query, view).sort(sort);
     if (option.pageSize != -1) {
       articlesQuery = articlesQuery
         .skip(option.pageSize * option.page - option.pageSize)
         .limit(option.pageSize);
     }
 
-    let articles = await articlesQuery.exec();
-    // withWordCount 只会返回当前分页的文字数量
-
-    const total = await this.articleModel.count(query).exec();
-    // 过滤私有文章
-    if (isPublic) {
-      const tmpArticles: any[] = [];
-      const privateCategories = await this.categoryModal
-        .find({ private: true }, { name: 1, _id: 0 })
-        .lean()
-        .exec();
-      const privateCategoryNames = new Set(privateCategories.map((category) => category.name));
-      for (const a of articles) {
-        //@ts-ignore
-        const isPrivateInArticle = a?._doc?.private || a?.private;
-        //@ts-ignore
-        const isPrivateInCategory = privateCategoryNames.has(a?._doc?.category || a?.category);
-        const isPrivate = isPrivateInArticle || isPrivateInCategory;
-        if (isPrivate) {
-          tmpArticles.push(this.protectedPublicArticle(a));
-        } else {
-          tmpArticles.push({
-            //@ts-ignore
-            ...(a?._doc || a),
-          });
-        }
-      }
-      articles = tmpArticles;
-    }
+    const [rows, total] = await Promise.all([
+      articlesQuery.exec(),
+      this.articleModel.countDocuments(query).exec(),
+    ]);
+    const articles = isPublic ? await this.applyPublicPrivacy(rows) : rows;
     const resData: any = {};
     if (option.withWordCount) {
       let totalWordCount = 0;
@@ -1081,10 +1017,15 @@ export class ArticleProvider {
       }
     }
 
-    const category: any = await this.categoryModal
-      .findOne({ name: article.category })
-      .select('+password')
-      .exec();
+    let category: CategoryDocument | null = null;
+    if (!isUncategorized(article.category)) {
+      category = await this.categoryModal
+        .findOne({ name: article.category })
+        .select('+password')
+        .exec();
+      // An unresolved category might require a different password than the article.
+      if (!category) return null;
+    }
     return {
       article,
       category,
@@ -1155,14 +1096,12 @@ export class ArticleProvider {
     const articleRecord = this.articleRecord(curArticle);
     const hasEnglishVersion = this.hasCompleteEnglishVersion(articleRecord);
     let requiresPassword = Boolean(curArticle.private);
-    if (!requiresPassword) {
-      // 检查分类是不是加密了
-      const category = await this.categoryModal.findOne({
-        name: curArticle.category,
-      });
-      if (category && category.private) {
-        requiresPassword = true;
-      }
+    if (!requiresPassword && !isUncategorized(curArticle.category)) {
+      const category = await this.categoryModal.findOne(
+        { name: curArticle.category },
+        { private: 1 },
+      );
+      requiresPassword = !category || Boolean(category.private);
     }
     const publicArticle = requiresPassword
       ? this.protectedPublicArticle(articleRecord)
@@ -1217,7 +1156,7 @@ export class ArticleProvider {
       .sort({ createdAt: -1 })
       .limit(1);
     if (result.length) {
-      return this.publicNeighbor(result[0]);
+      return this.publicListArticle(result[0]);
     }
     return null;
   }
@@ -1257,7 +1196,7 @@ export class ArticleProvider {
       .sort({ createdAt: 1 })
       .limit(1);
     if (result.length) {
-      return this.publicNeighbor(result[0]);
+      return this.publicListArticle(result[0]);
     }
     return null;
   }
@@ -1283,15 +1222,7 @@ export class ArticleProvider {
 
   async searchByString(str: string, includeHidden: boolean): Promise<Article[]> {
     const safeSearch = escapeRegexLiteral(str);
-    const privateCategories = await this.categoryModal
-      .find({ private: true }, { name: 1, _id: 0 })
-      .lean()
-      .exec();
-    const privateCategoryNames = new Set<string>(
-      privateCategories
-        .map((category) => category?.name)
-        .filter((name): name is string => typeof name === 'string'),
-    );
+    const publicNames = await getPublicCategoryNames(this.categoryModal);
     const $and: any = [
       {
         $or: [
@@ -1319,9 +1250,8 @@ export class ArticleProvider {
         $or: [{ private: false }, { private: { $exists: false } }],
       },
     ];
-    if (privateCategoryNames.size) {
-      $and.push({ category: { $nin: Array.from(privateCategoryNames) } });
-    }
+    // MongoDB matches missing category fields with null as well.
+    $and.push({ category: { $in: [null, '', ...publicNames] } });
     if (!includeHidden) {
       $and.push({
         $or: [
@@ -1344,7 +1274,7 @@ export class ArticleProvider {
     // Keep a second application-level guard so a stale/incomplete database
     // query cannot accidentally turn protected matches into public results.
     const publicData = rawData.filter(
-      (each) => !each.private && !privateCategoryNames.has(each.category),
+      (each) => !each.private && (isUncategorized(each.category) || publicNames.has(each.category)),
     );
     const s = str.toLocaleLowerCase();
     const titleData = publicData.filter((each) =>
@@ -1357,7 +1287,9 @@ export class ArticleProvider {
         (value) => typeof value === 'string' && value.toLocaleLowerCase().includes(s),
       ),
     );
-    const categoryData = publicData.filter((each) => each.category.toLocaleLowerCase().includes(s));
+    const categoryData = publicData.filter(
+      (each) => each.category?.toLocaleLowerCase().includes(s),
+    );
     const tagData = publicData.filter((each) =>
       each.tags.map((t) => t.toLocaleLowerCase()).includes(s),
     );
@@ -1378,6 +1310,15 @@ export class ArticleProvider {
     const res = await this.articleModel.updateOne({ id }, { deleted: true }).exec();
     this.metaProvider.updateTotalWords('删除文章');
     return res;
+  }
+
+  async renameCategory(from: string, to: string) {
+    // Match by current name so a retry after partial completion is safe. No
+    // body changed, so there's no need to fetch it or recount the site's words.
+    await this.articleModel.updateMany(
+      { category: from },
+      { $set: { category: to, updatedAt: new Date() } },
+    );
   }
 
   async updateById(

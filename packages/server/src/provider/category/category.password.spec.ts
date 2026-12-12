@@ -15,10 +15,11 @@ const makeProvider = (existing: any = { name: 'notes', private: false, password:
     updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
     create: jest.fn().mockResolvedValue({}),
   };
-  const articleProvider: any = { getAll: jest.fn(), updateById: jest.fn() };
+  const articleProvider: any = { getAll: jest.fn(), renameCategory: jest.fn() };
   return {
     provider: new CategoryProvider(categoryModel, articleProvider),
     categoryModel,
+    articleProvider,
   };
 };
 
@@ -111,6 +112,41 @@ describe('CategoryProvider content password security', () => {
       expect.objectContaining({ $set: expect.objectContaining({ nameEn: 'Notes' }) }),
     );
   });
+
+  it('keeps the original protection until the bulk move completes and permits retry', async () => {
+    const existing = { name: 'notes', private: true, password: 'scrypt$v1$existing' };
+    const { provider, categoryModel, articleProvider } = makeProvider(existing);
+    categoryModel.findOne.mockImplementation(({ name }) =>
+      queryResult(name === 'notes' ? existing : null),
+    );
+    articleProvider.renameCategory.mockRejectedValueOnce(new Error('write interrupted'));
+    await expect(provider.updateCategoryByName('notes', { name: 'new' })).rejects.toThrow(
+      'write interrupted',
+    );
+    expect(categoryModel.updateOne).not.toHaveBeenCalled();
+
+    await provider.updateCategoryByName('notes', { name: 'new' });
+    expect(articleProvider.renameCategory).toHaveBeenLastCalledWith('notes', 'new');
+    expect(categoryModel.updateOne).toHaveBeenCalledWith(
+      { name: 'notes' },
+      { $set: { name: 'new' } },
+    );
+  });
+
+  it.each(['', '   '])(
+    'does not rename a protected category into a blank reference',
+    async (name) => {
+      const { provider, articleProvider } = makeProvider({
+        name: 'notes',
+        private: true,
+        password: 'secret',
+      });
+      await expect(provider.updateCategoryByName('notes', { name })).rejects.toThrow(
+        'Category name',
+      );
+      expect(articleProvider.renameCategory).not.toHaveBeenCalled();
+    },
+  );
 
   it('round-trips trusted backup hashes and hashes legacy plaintext', async () => {
     const backupHash = 'scrypt$v1$32768$8$1$c2FsdA==$aGFzaA==';

@@ -22,6 +22,7 @@ export default function (props: {
   onStart?: (file: RcFile) => void;
   activity?: UploadActivityTracker;
   url: string;
+  authorization?: string;
   accept: string;
   muti: boolean;
   crop?: boolean;
@@ -86,6 +87,7 @@ export default function (props: {
           : undefined
       }
       headers={{
+        ...(props.authorization && { Authorization: props.authorization }),
         token: (() => {
           return window.localStorage.getItem('token') || 'null';
         })(),

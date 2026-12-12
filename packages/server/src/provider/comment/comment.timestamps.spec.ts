@@ -21,9 +21,7 @@ describe('comment restore timestamp preservation', () => {
     const updatedAt = new Date('2021-02-03T04:05:06.000Z');
     const collectionBulkWrite = jest
       .spyOn(model.collection as any, 'bulkWrite')
-      .mockImplementation((operations: any[], _options: unknown, callback: Function) => {
-        callback(null, { acknowledged: true });
-      });
+      .mockResolvedValue({ acknowledged: true });
 
     await model.bulkWrite([
       {

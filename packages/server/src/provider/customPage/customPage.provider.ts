@@ -48,6 +48,25 @@ export class CustomPageProvider {
   async getCustomPageByPath(path: string) {
     return await this.customPageModal.findOne({ path: normalizeManagedPath(path) });
   }
+  async getCustomPageForRequest(normalizedPath: string) {
+    if (normalizedPath.lastIndexOf('/') === 0) {
+      return this.customPageModal.findOne({ path: normalizedPath }).exec();
+    }
+    // All candidates are prefixes of the same path. Descending order on the
+    // unique path index selects the deepest match, including nested pages.
+    const candidates = [normalizedPath];
+    for (
+      let i = normalizedPath.lastIndexOf('/');
+      i > 0;
+      i = normalizedPath.lastIndexOf('/', i - 1)
+    ) {
+      candidates.push(normalizedPath.slice(0, i));
+    }
+    return this.customPageModal
+      .findOne({ path: { $in: candidates } })
+      .sort({ path: -1 })
+      .exec();
+  }
   async getAll() {
     return await this.customPageModal.find({}, { html: 0 });
   }

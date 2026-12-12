@@ -18,7 +18,7 @@ describe('comment image admission before multipart parsing', () => {
   let app: any;
   const comments: any = { assertPublicTarget: jest.fn() };
   const images: any = { assertCapacity: jest.fn() };
-  const limits: any = { consume: jest.fn() };
+  const limits: any = { consumeShared: jest.fn() };
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [ProbeController],
@@ -44,7 +44,7 @@ describe('comment image admission before multipart parsing', () => {
       aliases: ['/post/1'],
     });
     images.assertCapacity.mockResolvedValue(undefined);
-    limits.consume.mockResolvedValue({ allowed: true });
+    limits.consumeShared.mockResolvedValue({ allowed: true });
   });
   it('rejects disabled/private/nonexistent targets before malformed multipart is parsed', async () => {
     const { NotFoundException } = await import('@nestjs/common');
@@ -62,17 +62,20 @@ describe('comment image admission before multipart parsing', () => {
       .set('sec-fetch-site', 'cross-site')
       .send('invalid body')
       .expect(403);
-    expect(limits.consume).not.toHaveBeenCalled();
+    expect(limits.consumeShared).not.toHaveBeenCalled();
     expect(comments.assertPublicTarget).not.toHaveBeenCalled();
   });
   it('uses fixed global/IP limits before looking up attacker-controlled targets', async () => {
-    limits.consume.mockResolvedValueOnce({ allowed: false });
+    limits.consumeShared.mockResolvedValueOnce({ allowed: false });
     await request(app.getHttpServer())
       .post('/upload?path=%2Fanything')
       .send('invalid body')
       .expect(429);
-    expect(limits.consume).toHaveBeenCalledTimes(1);
-    expect(limits.consume).toHaveBeenCalledWith('comment:image:global-hour', 'all', 100, 3600);
+    expect(limits.consumeShared).toHaveBeenCalledTimes(1);
+    expect(limits.consumeShared).toHaveBeenCalledWith(
+      'comment:image:global-day',
+      expect.any(String),
+    );
     expect(comments.assertPublicTarget).not.toHaveBeenCalled();
   });
   it('rejects a full store before reading multipart bytes', async () => {

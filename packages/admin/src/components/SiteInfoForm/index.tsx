@@ -11,7 +11,7 @@ export default function (props: {
   showRequire: boolean;
   showLayout: boolean;
   form: any;
-  isInit: boolean;
+  setupKey?: string;
 }) {
   return (
     <>
@@ -44,7 +44,7 @@ export default function (props: {
             fieldProps={{ maxLength: 2000 }}
           />
           <UrlFormItem
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             formRef={props.form}
             name="authorLogo"
             required
@@ -60,7 +60,7 @@ export default function (props: {
           name="authorLogoDark"
           label="作者 Logo（黑暗模式）"
           placeholder={'请输入黑暗模式作者 Logo Url，留空表示沿用上个'}
-          isInit={props.isInit}
+          setupKey={props.setupKey}
         />
       )}
       {props.showOption && (
@@ -71,7 +71,7 @@ export default function (props: {
             required={false}
             label="网站 Logo"
             placeholder={'请输入网站 Logo Url'}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
           />
           <UrlFormItem
             formRef={props.form}
@@ -79,14 +79,14 @@ export default function (props: {
             label="网站 Logo（黑暗模式）"
             required={false}
             placeholder={'请输入网站黑暗模式 Logo Url，留空表示沿用上个'}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
           />
         </>
       )}
       {props.showRequire && (
         <>
           <UrlFormItem
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             formRef={props.form}
             name="favicon"
             required
@@ -126,7 +126,7 @@ export default function (props: {
         <>
           <UrlFormItem
             formRef={props.form}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             name="payAliPay"
             label="支付宝图片 Url"
             placeholder={'请输入支付宝打赏图片 Url，留空不启用打赏'}
@@ -134,7 +134,7 @@ export default function (props: {
           />
           <UrlFormItem
             formRef={props.form}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             name="payAliPayDark"
             label="支付宝图片 Url（黑暗模式）"
             placeholder={'请输入黑暗模式支付宝打赏图片 Url，留空沿用上个'}
@@ -142,7 +142,7 @@ export default function (props: {
           />
           <UrlFormItem
             formRef={props.form}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             name="payWechat"
             label="微信图片 Url"
             placeholder={'请输入微信打赏图片 Url，留空不启用打赏'}
@@ -150,7 +150,7 @@ export default function (props: {
           />
           <UrlFormItem
             formRef={props.form}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             name="payWechatDark"
             label="微信图片 Url（黑暗模式）"
             placeholder={'请输入黑暗模式微信打赏图片 Url，留空沿用上个'}
@@ -193,7 +193,7 @@ export default function (props: {
           />
           <UrlFormItem
             formRef={props.form}
-            isInit={props.isInit}
+            setupKey={props.setupKey}
             name="gaBeianLogoUrl"
             label="公安备案 Logo 地址"
             placeholder={'请输入公安备案的 logo 的 url，留空不显示公安备案 logo'}

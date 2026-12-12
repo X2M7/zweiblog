@@ -43,7 +43,7 @@ sudo docker compose \
   up -d --build
 ```
 
-本地测试可打开 `http://localhost:8080/admin` 初始化；公网环境应先配置 README 中的反向代理，并把后台站点 URL 设置为最终的 `https://` 地址。
+在服务器的 Compose 目录执行 `sudo docker compose exec zweiblog cat /var/log/init.key`，按[初始化指引](./init.md)创建管理员。本机可访问 `http://localhost:8080/admin`，公网环境应先配置 README 中的反向代理，并把后台站点 URL 设置为最终的 `https://` 地址。
 
 ZweiBlog 会等待 MongoDB 通过带认证的健康检查后再启动。MongoDB 只加入 `internal: true` 的数据库网络，并且没有宿主机端口映射。
 

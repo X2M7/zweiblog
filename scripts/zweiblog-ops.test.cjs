@@ -29,7 +29,16 @@ function fixture(t) {
       ['-c', `source "$CASE_ROOT/functions.sh"\nZWEIBLOG_BASE_PATH="$CASE_ROOT/site"\n${script}`],
       {
         cwd: root,
-        env: { ...process.env, CASE_ROOT: root, ...vars },
+        env: {
+          ...process.env,
+          CASE_ROOT: root,
+          PROJECT_ROOT: join(__dirname, '..'),
+          ZWEIBLOG_INSTALLER_URL: '',
+          ZWEIBLOG_RELEASE_BASE_URL: '',
+          ZWEIBLOG_ASSET_BASE_URL: '',
+          ZWEIBLOG_MONGO_MIGRATION_URL: '',
+          ...vars,
+        },
         encoding: 'utf8',
         timeout: 15000,
       },
@@ -37,10 +46,20 @@ function fixture(t) {
   return { root, run };
 }
 
+const releaseCommit = 'a'.repeat(40);
 const downloadMocks = `
 stat() { case "$2" in %u) echo 0;; %a) echo 700;; *) command stat "$@";; esac; }
 curl() {
   local output="\${!#}"
+  case "$output" in
+    https://github.com/X2M7/zweiblog/releases/latest)
+      echo "\${RELEASE_URL:-https://github.com/X2M7/zweiblog/releases/tag/v1.0.12}"; return 0;;
+    https://api.github.com/repos/X2M7/zweiblog/commits/refs%2Ftags%2F*)
+      printf '%s' "$output" > "$CASE_ROOT/release-request"
+      echo "\${RELEASE_COMMIT:-${releaseCommit}}"; return 0;;
+    https://*) return 1;;
+  esac
+  printf '%s' "$*" > "$CASE_ROOT/download-request"
   printf '%s' "$output" > "$CASE_ROOT/download-location"
   cp "$CASE_ROOT/candidate.sh" "$output"
   return "\${CURL_FAILURE:-0}"
@@ -67,16 +86,118 @@ for (const failure of ['download', 'syntax', 'empty-version']) {
 }
 test('self-update installs and runs only the validated private artifact', (t) => {
   const { root, run } = fixture(t);
-  const candidate = 'ZWEIBLOG_SCRIPT_VERSION="v1"\nprintf done > "$CASE_ROOT/executed"\n';
+  const candidate = 'ZWEIBLOG_SCRIPT_VERSION="v0.3.10"\nprintf done > "$CASE_ROOT/executed"\n';
   writeFileSync(join(root, 'candidate.sh'), candidate);
   writeFileSync(join(root, 'zweiblog.sh'), 'untrusted caller directory');
   const result = run(`${downloadMocks}\nupdate_script`);
   assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    readFileSync(join(root, 'release-request'), 'utf8'),
+    'https://api.github.com/repos/X2M7/zweiblog/commits/refs%2Ftags%2Fv1.0.12',
+  );
+  assert.ok(
+    readFileSync(join(root, 'download-request'), 'utf8').includes(
+      `--url https://raw.githubusercontent.com/X2M7/zweiblog/${releaseCommit}/scripts/zweiblog.sh `,
+    ),
+  );
   assert.equal(readFileSync(join(root, 'site', 'zweiblog.sh'), 'utf8'), candidate);
   assert.equal(statSync(join(root, 'site', 'zweiblog.sh')).mode & 0o777, 0o700);
   assert.equal(readFileSync(join(root, 'executed'), 'utf8'), 'done');
   assert.equal(readFileSync(join(root, 'zweiblog.sh'), 'utf8'), 'untrusted caller directory');
   assert.equal(existsSync(readFileSync(join(root, 'download-location'), 'utf8')), false);
+});
+
+test('self-update rejects untrusted release redirects, unstable tags and non-SHA refs', (t) => {
+  const { root, run } = fixture(t);
+  for (const vars of [
+    { RELEASE_URL: 'https://mirror.invalid/X2M7/zweiblog/releases/tag/v1.0.12' },
+    { RELEASE_URL: 'https://github.com/X2M7/zweiblog/releases/tag/v1.0.12-rc' },
+    { RELEASE_URL: 'https://github.com/X2M7/zweiblog/releases/tag/v01.0.12' },
+    { RELEASE_URL: 'https://github.com/X2M7/zweiblog/releases/tag/v1.0.12/main' },
+    { RELEASE_COMMIT: 'main' },
+  ]) {
+    assert.notEqual(run(`${downloadMocks}\nupdate_script`, vars).status, 0);
+    assert.equal(existsSync(join(root, 'download-request')), false);
+  }
+});
+
+test('default self-update refuses downgrades and malformed script versions', (t) => {
+  const { root, run } = fixture(t);
+  writeFileSync(join(root, 'site', 'zweiblog.sh'), 'original');
+  for (const version of ['v0.3.4', 'v0.3.05', 'v0.3.6-beta', 'v1', 'v1x0x1']) {
+    writeFileSync(
+      join(root, 'candidate.sh'),
+      `ZWEIBLOG_SCRIPT_VERSION="${version}"\ntouch "$CASE_ROOT/executed"\n`,
+    );
+    assert.notEqual(run(`${downloadMocks}\nupdate_script`).status, 0);
+    assert.equal(existsSync(join(root, 'executed')), false);
+    assert.equal(readFileSync(join(root, 'site', 'zweiblog.sh'), 'utf8'), 'original');
+  }
+});
+
+test('explicit distribution and installer URLs take precedence over GitHub releases', (t) => {
+  const { root, run } = fixture(t);
+  const vars = { ZWEIBLOG_RELEASE_BASE_URL: 'https://mirror.invalid/path/' };
+  writeFileSync(join(root, 'candidate.sh'), 'ZWEIBLOG_SCRIPT_VERSION="custom"\n');
+  for (const url of [
+    'https://mirror.invalid/path/scripts/zweiblog.sh',
+    'https://mirror.invalid/update',
+  ]) {
+    const result = run(`${downloadMocks}\nupdate_script`, vars);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(readFileSync(join(root, 'download-request'), 'utf8').includes(`--url ${url} `));
+    vars.ZWEIBLOG_INSTALLER_URL = 'https://mirror.invalid/update';
+  }
+});
+
+test('default deployment verifies all pinned assets and leaves existing files intact on mismatch', (t) => {
+  const { root, run } = fixture(t);
+  const result = run(`
+    wget() { return 1; }
+    curl() {
+      local url output
+      while (( $# )); do
+        case "$1" in --url) url="$2"; shift;; -o) output="$2"; shift;; esac
+        shift
+      done
+      [[ "$url" == "$PINNED_RELEASE_URL/"* ]] || return 1
+      cp "$PROJECT_ROOT/\${url#"$PINNED_RELEASE_URL/"}" "$output"
+    }
+    [[ "$PINNED_RELEASE_URL" =~ /[0-9a-f]{40}$ ]] || exit 1
+    for url in "$COMPOSE_URL" "$MONGO_INIT_URL" "$MONGO_HEALTHCHECK_URL" "$MONGO_SECRET_SETUP_URL" "$MONGO_MIGRATION_URL"; do
+      download_asset "$url" "$CASE_ROOT/site/\${url##*/}" 0644 || exit 1
+    done
+    curl() { echo tampered > "\${!#}"; }
+    if download_asset "$MONGO_SECRET_SETUP_URL" "$CASE_ROOT/site/setup-mongo-secrets.sh" 0755; then exit 1; fi
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /SHA-256/);
+  assert.deepEqual(
+    readFileSync(join(root, 'site', 'setup-mongo-secrets.sh')),
+    readFileSync(join(__dirname, '../docker-compose/setup-mongo-secrets.sh')),
+  );
+  assert.equal(
+    readdirSync(join(root, 'site')).some((name) => name.includes('.sh.')),
+    false,
+  );
+});
+
+test('explicit asset mirrors remain usable without replacing the official self-update source', (t) => {
+  const { root, run } = fixture(t);
+  const result = run(
+    `
+    curl() { return 1; }
+    wget() { printf '%s' "\${!#}" > "$6"; }
+    [[ -z "$SCRIPT_URL" ]] || exit 1
+    download_asset "$MONGO_SECRET_SETUP_URL" "$CASE_ROOT/site/setup.sh" 0755
+  `,
+    { ZWEIBLOG_ASSET_BASE_URL: 'https://mirror.invalid/assets/' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    readFileSync(join(root, 'site', 'setup.sh'), 'utf8'),
+    'https://mirror.invalid/assets/setup-mongo-secrets.sh',
+  );
 });
 
 const backupMocks = `

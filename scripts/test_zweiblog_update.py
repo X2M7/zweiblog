@@ -33,6 +33,9 @@ TCR = update.REPOS["1"]
 A, B, C, M, N = ["sha256:" + letter * 64 for letter in "abcde"]
 
 
+RELEASE = {"tag_name": "v1.0.9", "body": "Fixture release notes\nZweiBlog-Image-Digest: " + B}
+
+
 def image(iid, version, repo=TCR):
     return {
         "Id": iid, "Architecture": "amd64", "Os": "linux",
@@ -741,12 +744,19 @@ class TransactionTests(FixtureTest):
         self.assertFalse(list(self.backups.glob("*/BACKUP_OK")))
         self.assertFalse(list(self.backups.glob("*/data-and-config.tar.gz")))
 
+    def test_invalid_or_ambiguous_release_digest_prevents_pull(self):
+        for body in ["", "ZweiBlog-Image-Digest: invalid", RELEASE["body"] + "\n" + RELEASE["body"]]:
+            with self.subTest(body=body), self.assertRaises(update.UpdateError):
+                self.updater.pull_release(TCR, {"tag_name": "v1.0.9", "body": body}, "v1.0.9")
+        self.assertFalse(any("pull" in call for call in self.fake.calls))
+        self.assert_no_stop()
+
     def test_pull_failure_never_stops_services(self):
         self.fake.fail_pull = True
         comparison = {"status": "ahead", "files": [{"filename": "README.md"}]}
         with mock.patch.object(self.updater, "github", return_value=comparison):
             with self.assertRaisesRegex(update.UpdateError, "registry failure"):
-                self.updater.pull_release(TCR, {"tag_name": "v1.0.9"}, "v1.0.6")
+                self.updater.pull_release(TCR, RELEASE, "v1.0.6")
         self.assert_no_stop()
 
     def test_pull_verifies_commit_version_and_digest(self):
@@ -755,11 +765,12 @@ class TransactionTests(FixtureTest):
                 return {"status": "ahead", "files": [{"filename": "README.md"}]}
             return {"sha": "f" * 40}
         with mock.patch.object(self.updater, "github", side_effect=github):
-            target = self.updater.pull_release(TCR, {"tag_name": "v1.0.9"}, "v1.0.6")
+            target = self.updater.pull_release(TCR, RELEASE, "v1.0.6")
             self.assertEqual(target, self.target)
+            self.assertTrue(any(call[-2:] == ["pull", TCR + "@" + B] for call in self.fake.calls))
             self.fake.images[B]["Config"]["Labels"]["org.opencontainers.image.revision"] = "0" * 40
             with self.assertRaises(update.UpdateError):
-                self.updater.pull_release(TCR, {"tag_name": "v1.0.9"}, "v1.0.6")
+                self.updater.pull_release(TCR, RELEASE, "v1.0.6")
         self.assert_no_stop()
 
     def test_architecture_mismatch_refused_before_downtime(self):

@@ -1,6 +1,8 @@
 FROM node:22-alpine AS admin_builder
 ENV NODE_OPTIONS='--max_old_space_size=4096 --openssl-legacy-provider'
 ENV EEE=production
+# Umi 3's legacy V8 hook cannot load the ESM CSS parser via Node's require().
+ENV DISABLE_V8_COMPILE_CACHE=1
 WORKDIR /repo
 RUN apk add --no-cache python3 make g++
 COPY ./package.json ./pnpm-lock.yaml ./pnpm-workspace.yaml ./.pnpmfile.cjs ./
@@ -89,18 +91,18 @@ RUN apk add --no-cache tzdata caddy nss-tools libwebp-tools libcap \
   && setcap cap_net_bind_service=+ep "$(command -v caddy)"
 
 WORKDIR /app/cli
-COPY --from=runtime_deps_builder /repo/out/cli/ ./
+COPY --chown=10001:10001 --from=runtime_deps_builder /repo/out/cli/ ./
 
 WORKDIR /app/server
-COPY --from=server_builder /repo/out/server/node_modules ./node_modules
-COPY --from=server_builder /repo/packages/server/dist/src/ ./
+COPY --chown=10001:10001 --from=server_builder /repo/out/server/node_modules ./node_modules
+COPY --chown=10001:10001 --from=server_builder /repo/packages/server/dist/src/ ./
 
 WORKDIR /app/website
-COPY --from=website_builder /repo/packages/website/.next/standalone/ ./
-COPY --from=website_builder /repo/packages/website/next.config.js ./packages/website/next.config.js
-COPY --from=website_builder /repo/packages/website/public ./packages/website/public
-COPY --from=website_builder /repo/packages/website/package.json ./packages/website/package.json
-COPY --from=website_builder /repo/packages/website/.next/static ./packages/website/.next/static
+COPY --chown=10001:10001 --from=website_builder /repo/packages/website/.next/standalone/ ./
+COPY --chown=10001:10001 --from=website_builder /repo/packages/website/next.config.js ./packages/website/next.config.js
+COPY --chown=10001:10001 --from=website_builder /repo/packages/website/public ./packages/website/public
+COPY --chown=10001:10001 --from=website_builder /repo/packages/website/package.json ./packages/website/package.json
+COPY --chown=10001:10001 --from=website_builder /repo/packages/website/.next/static ./packages/website/.next/static
 
 ENV NODE_ENV=production
 ENV HOME=/home/zweiblog
@@ -111,7 +113,7 @@ ENV ZWEI_BLOG_LEGACY_WALINE_DB="waline"
 ENV ZWEI_BLOG_ALLOW_TRUSTED_CUSTOM_CODE="false"
 
 WORKDIR /app/admin
-COPY --from=admin_builder /repo/packages/admin/dist/ ./
+COPY --chown=10001:10001 --from=admin_builder /repo/packages/admin/dist/ ./
 COPY caddyTemplate.json /app/caddyTemplate.json
 COPY ./scripts/render-caddy-config.js /app/render-caddy-config.js
 RUN ZWEI_BLOG_CADDY_HTTPS=off ZWEI_BLOG_CADDY_TRUSTED_PROXIES=127.0.0.1/32 \
@@ -131,7 +133,8 @@ ENV ZWEI_BLOG_VERSION=${ZWEI_BLOG_VERSIONS}
 RUN addgroup -S -g 10001 zweiblog \
   && adduser -S -D -u 10001 -G zweiblog -h /home/zweiblog zweiblog \
   && mkdir -p /app/static /var/log /home/zweiblog/.config/caddy /home/zweiblog/.local/share/caddy \
-  && chown -R zweiblog:zweiblog /app /var/log /home/zweiblog
+  && chown zweiblog:zweiblog /app /app/cli /app/server /app/website /app/admin /app/static /var/log \
+  && chown -R zweiblog:zweiblog /home/zweiblog
 
 VOLUME /app/static
 VOLUME /var/log

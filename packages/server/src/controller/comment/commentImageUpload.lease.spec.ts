@@ -57,7 +57,7 @@ describe('comment image processing leases', () => {
         .fn()
         .mockResolvedValue({ src: '/api/public/comment-image/test.webp' }),
     };
-    const limits: any = { consume: jest.fn().mockResolvedValue({ allowed: true }) };
+    const limits: any = { consumeShared: jest.fn().mockResolvedValue({ allowed: true }) };
     guard = new CommentImageUploadGuard(comments, images, limits);
     controller = new PublicCommentController(comments, limits, {} as any, images);
     normalize.mockResolvedValue({ buffer: Buffer.from('webp') });

@@ -41,7 +41,7 @@ sudo docker compose \
 - 已提供有效的 ACME 邮箱；
 - 初始化时把站点 URL 填为最终的 `https://` 域名。
 
-先通过 HTTP 完成初始化，再在后台的 Caddy/HTTPS 设置中触发当前站点域名的证书申请。只有站点 URL 中已经配置的域名可以申请；IP 地址不能用于公开 HTTPS 证书。
+申请证书前，从本机执行 `ssh -N -L 127.0.0.1:8080:127.0.0.1:80 用户名@服务器`（若服务器的 HTTP 端口不同，请替换最后的 80）。通过 `http://localhost:8080/admin/init` 使用[初始化密钥](/guide/init.md)创建管理员，再在后台的 Caddy/HTTPS 设置中触发当前站点域名的证书申请。只有站点 URL 中已经配置的域名可以申请；IP 地址不能用于公开 HTTPS 证书。
 
 ::: warning 保持 Compose 模式一致
 

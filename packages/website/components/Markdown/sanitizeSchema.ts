@@ -1,4 +1,4 @@
-import { PRESENTATION_STYLE_TAGS, SAFE_PRESENTATION_STYLE } from './presentationStyle';
+import { PRESENTATION_STYLE_TAGS, SAFE_IFRAME_STYLE, SAFE_PRESENTATION_STYLE } from './presentationStyle';
 import { SAFE_BILIBILI_IFRAME_SRC, sanitizeBilibiliIframeProperties } from './bilibiliIframe';
 
 type AttributeRule = string | [string, ...unknown[]] | RegExp;
@@ -30,10 +30,6 @@ const FORBIDDEN_PROTOCOLS = new Set(['data', 'javascript', 'vbscript']);
 // state such as encoded TeX input.
 const SAFE_CUSTOM_PAGE_IFRAME_SRC =
   /^\/c\/(?!\.{1,2}(?:\/|[?#]|$))[^/\\?#\s<>"'`%]+(?:\/(?!\.{1,2}(?:\/|[?#]|$))[^/\\?#\s<>"'`%]+)*\/?(?:\?(?:[^#\\\s<>"'`%]|%[0-9a-f]{2})*)?(?:#(?:[^\\\s<>"'`%]|%[0-9a-f]{2})*)?$/i;
-// Preserve ordinary responsive iframe sizing without allowing positioning,
-// generated URLs, or other CSS that could cover the blog UI.
-const SAFE_IFRAME_STYLE =
-  /^(?:\s*(?:(?:display\s*:\s*(?:block|inline-block))|(?:(?:width|min-width|max-width|height|min-height|max-height)\s*:\s*(?:0|\d+(?:\.\d+)?(?:px|%|rem|em|vw|vh)))|(?:border\s*:\s*(?:0|none))|(?:border-radius\s*:\s*(?:0|\d+(?:\.\d+)?(?:px|%|rem|em)))|(?:overflow(?:-x|-y)?\s*:\s*(?:auto|hidden|scroll|visible)))\s*;?)+$/i;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

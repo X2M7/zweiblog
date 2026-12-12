@@ -265,7 +265,10 @@ export class CategoryProvider {
       throw new BadRequestException('Private categories require a password');
     }
 
-    if (dto.name && name != dto.name) {
+    if (dto.name !== undefined && !dto.name.trim()) {
+      throw new BadRequestException('Category name is required');
+    }
+    if (dto.name && name !== dto.name) {
       const existData = await this.categoryModal
         .findOne({
           name: dto.name,
@@ -274,15 +277,10 @@ export class CategoryProvider {
       if (existData) {
         throw new NotAcceptableException('分类名重复，无法修改！');
       }
-      // 先修改文章分类
-      const articles = await this.getArticlesByCategory(name, true);
-      if (articles && articles.length) {
-        for (const article of articles) {
-          await this.articleProvider.updateById(article.id, {
-            category: dto.name,
-          });
-        }
-      }
+      // A standalone MongoDB deployment cannot rely on transactions. Keep
+      // the old policy in place until all references are moved. Readers
+      // redact unresolved names, even if either write fails and is retried.
+      await this.articleProvider.renameCategory(name, dto.name);
     }
     await this.categoryModal.updateOne({ name }, update);
   }

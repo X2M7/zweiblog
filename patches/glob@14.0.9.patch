@@ -1,0 +1,46 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -19,12 +19,12 @@
+         },
+         "require": {
+           "types": "./dist/commonjs/index.d.ts",
+-          "default": "./dist/commonjs/index.min.js"
++          "default": "./dist/commonjs/callback.cjs"
+         }
+       }
+     }
+   },
+-  "main": "./dist/commonjs/index.min.js",
++  "main": "./dist/commonjs/callback.cjs",
+   "module": "./dist/esm/index.min.js",
+   "types": "./dist/commonjs/index.d.ts",
+   "exports": {
+@@ -46,7 +46,7 @@
+       },
+       "require": {
+         "types": "./dist/commonjs/index.d.ts",
+-        "default": "./dist/commonjs/index.min.js"
++        "default": "./dist/commonjs/callback.cjs"
+       }
+     }
+   },
+diff --git a/dist/commonjs/callback.cjs b/dist/commonjs/callback.cjs
+new file mode 100644
+--- /dev/null
++++ b/dist/commonjs/callback.cjs
+@@ -0,0 +1,14 @@
++'use strict';
++// Legacy Jest, rimraf and webpack plugins call glob(pattern, [options], cb)
++// or promisify it. Keep the updated parser and all named v14 exports.
++const api = require('./index.min.js');
++function glob(pattern, options, callback) {
++  if (typeof options === 'function') {
++    callback = options;
++    options = undefined;
++  }
++  const matches = api.glob(pattern, options);
++  if (typeof callback !== 'function') return matches;
++  matches.then(files => callback(null, files), callback);
++}
++module.exports = Object.assign(glob, api);

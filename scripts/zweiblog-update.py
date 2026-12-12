@@ -59,6 +59,19 @@ def version_tuple(version):
     return tuple(map(int, version[1:].split(".")))
 
 
+def release_digest(release):
+    # This is the last release before CI began publishing the verified manifest
+    # digest in release notes. Source: X2M7/zweiblog Actions job 136316192661.
+    if release["tag_name"] == "v1.0.11":
+        return "sha256:f8b09d2402ad2e89ba2af4b8018627c17580588b521012105d23cdd6d97aea83"
+    lines = [line for line in (release.get("body") or "").splitlines()
+             if line.startswith("ZweiBlog-Image-Digest:")]
+    require(len(lines) == 1, "GitHub 正式版缺少唯一的镜像摘要。")
+    digest = lines[0].partition(":")[2].strip()
+    require(IMAGE_ID.fullmatch(digest), "GitHub 正式版镜像摘要无效。")
+    return digest
+
+
 def repository(ref):
     if "@" in ref:
         return ref.split("@", 1)[0]
@@ -463,7 +476,7 @@ class Updater:
         if version != old_version:
             compare = self.github("/compare/" + old_version + "..." + version)
             compatible_changes(old_version, version, compare)
-        ref = repo + ":" + version
+        ref = repo + "@" + release_digest(release)
         print(f"正在拉取 {ref}（此时服务继续运行）…", flush=True)
         self.docker("pull", ref)
         image = self.inspect("image", ref)
@@ -474,10 +487,8 @@ class Updater:
         revision = labels.get("org.opencontainers.image.revision")
         commit = self.github("/commits/" + version).get("sha")
         require(revision and revision == commit, "镜像提交与发布标签不一致。")
-        refs = [s for s in image.get("RepoDigests", []) if s.startswith(repo + "@sha256:")]
-        require(len(refs) == 1 and IMAGE_ID.fullmatch(refs[0].split("@", 1)[1]), "无法固定镜像摘要。")
-        require(self.inspect("image", refs[0])["Id"] == image["Id"], "镜像摘要与已拉取镜像不一致。")
-        return {"id": image["Id"], "ref": refs[0], "version": version}
+        require(ref in (image.get("RepoDigests") or []), "拉取的镜像与 GitHub 正式版摘要不一致。")
+        return {"id": image["Id"], "ref": ref, "version": version}
 
     def archive(self, path, sources):
         partial = Path(str(path) + ".partial")

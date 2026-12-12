@@ -6,7 +6,7 @@ const makeController = () => {
     addViewer: jest.fn().mockResolvedValue({ viewer: 2, visited: 1 }),
   };
   const unused: any = {};
-  const rateLimitProvider: any = { consume: jest.fn().mockResolvedValue({ allowed: true }) };
+  const rateLimitProvider: any = { consumeShared: jest.fn().mockResolvedValue({ allowed: true }) };
   const articleProvider: any = {
     getViewerTarget: jest.fn().mockResolvedValue(null),
     getTotalNum: jest.fn().mockResolvedValue(10),
@@ -98,16 +98,14 @@ describe('bounded real-path viewer writes', () => {
   it('enforces fixed global and IP limits before resolving any target', async () => {
     const { controller, rateLimitProvider, articleProvider, customPageProvider, metaProvider } =
       makeController();
-    rateLimitProvider.consume
-      .mockResolvedValueOnce({ allowed: true })
-      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 20 });
+    rateLimitProvider.consumeShared.mockResolvedValueOnce({
+      allowed: false,
+      retryAfterSeconds: 20,
+    });
     await expect(controller.addViewer(true, true, sameOrigin('/post/7'))).rejects.toMatchObject({
       status: 429,
     });
-    expect(rateLimitProvider.consume.mock.calls.map((call) => call[0])).toEqual([
-      'viewer-global',
-      'viewer-ip',
-    ]);
+    expect(rateLimitProvider.consumeShared).toHaveBeenCalledWith('viewer-global', '127.0.0.1');
     expect(articleProvider.getViewerTarget).not.toHaveBeenCalled();
     expect(customPageProvider.getCustomPageByPath).not.toHaveBeenCalled();
     expect(metaProvider.addViewer).not.toHaveBeenCalled();

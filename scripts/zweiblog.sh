@@ -10,18 +10,21 @@
 ZWEIBLOG_BASE_PATH="/var/zweiblog"
 ZWEIBLOG_DATA_PATH="${ZWEIBLOG_BASE_PATH}/data"
 ZWEIBLOG_DATA_PATH_RAW="\/var\/zweiblog\/data"
-ZWEIBLOG_SCRIPT_VERSION="v0.3.4"
+ZWEIBLOG_SCRIPT_VERSION="v0.3.5"
 
-ZWEIBLOG_RELEASE_BASE_URL="${ZWEIBLOG_RELEASE_BASE_URL:-https://raw.githubusercontent.com/X2M7/zweiblog/main}"
-ZWEIBLOG_RELEASE_BASE_URL="${ZWEIBLOG_RELEASE_BASE_URL%/}"
-ZWEIBLOG_ASSET_BASE_URL="${ZWEIBLOG_ASSET_BASE_URL:-${ZWEIBLOG_RELEASE_BASE_URL}/docker-compose}"
-ZWEIBLOG_ASSET_BASE_URL="${ZWEIBLOG_ASSET_BASE_URL%/}"
-COMPOSE_URL="${ZWEIBLOG_ASSET_BASE_URL:+${ZWEIBLOG_ASSET_BASE_URL}/docker-compose-template.yml}"
-MONGO_INIT_URL="${ZWEIBLOG_ASSET_BASE_URL:+${ZWEIBLOG_ASSET_BASE_URL}/mongo-init.js}"
-MONGO_HEALTHCHECK_URL="${ZWEIBLOG_ASSET_BASE_URL:+${ZWEIBLOG_ASSET_BASE_URL}/mongo-healthcheck.js}"
-MONGO_SECRET_SETUP_URL="${ZWEIBLOG_ASSET_BASE_URL:+${ZWEIBLOG_ASSET_BASE_URL}/setup-mongo-secrets.sh}"
-MONGO_MIGRATION_URL="${ZWEIBLOG_MONGO_MIGRATION_URL:-${ZWEIBLOG_RELEASE_BASE_URL}/scripts/migrate-mongo.sh}"
-SCRIPT_URL="${ZWEIBLOG_INSTALLER_URL:-${ZWEIBLOG_RELEASE_BASE_URL}/scripts/zweiblog.sh}"
+# Pin the synchronized deployment assets separately from future script updates.
+# An explicit installer or distribution URL remains an administrator trust decision.
+PINNED_RELEASE_URL="https://raw.githubusercontent.com/X2M7/zweiblog/d152042d7067e6719bbbc2e6c7352c9106179bb2"
+RELEASE_BASE_URL="${ZWEIBLOG_RELEASE_BASE_URL:-$PINNED_RELEASE_URL}"
+RELEASE_BASE_URL="${RELEASE_BASE_URL%/}"
+SCRIPT_URL="${ZWEIBLOG_INSTALLER_URL:-${ZWEIBLOG_RELEASE_BASE_URL:+$RELEASE_BASE_URL/scripts/zweiblog.sh}}"
+ASSET_BASE_URL="${ZWEIBLOG_ASSET_BASE_URL:-$RELEASE_BASE_URL/docker-compose}"
+ASSET_BASE_URL="${ASSET_BASE_URL%/}"
+COMPOSE_URL="$ASSET_BASE_URL/docker-compose-template.yml"
+MONGO_INIT_URL="$ASSET_BASE_URL/mongo-init.js"
+MONGO_HEALTHCHECK_URL="$ASSET_BASE_URL/mongo-healthcheck.js"
+MONGO_SECRET_SETUP_URL="$ASSET_BASE_URL/setup-mongo-secrets.sh"
+MONGO_MIGRATION_URL="${ZWEIBLOG_MONGO_MIGRATION_URL:-$RELEASE_BASE_URL/scripts/migrate-mongo.sh}"
 GITHUB_URL="dn-dao-github-mirror.daocloud.io"
 Get_Docker_URL="${ZWEIBLOG_DOCKER_INSTALL_HOST:-get.docker.com}"
 Get_Docker_Argu=" -s docker --mirror Aliyun"
@@ -37,7 +40,7 @@ export PATH=$PATH:/usr/local/bin
 os_arch=""
 
 require_asset_base() {
-  if [[ -z "${ZWEIBLOG_ASSET_BASE_URL}" ]]; then
+  if [[ -z "$ASSET_BASE_URL" ]]; then
     echo -e "${red}No ZweiBlog distribution URL is configured.${plain}"
     echo "Set ZWEIBLOG_ASSET_BASE_URL to a location containing this fork's synchronized deployment assets."
     echo "For this local checkout, use docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build in the docker-compose directory."
@@ -206,18 +209,70 @@ confirm() {
   fi
 }
 
-update_script() (
-  require_asset_base || return 1
+download_https() {
+  curl --disable --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 10 --max-time 120 "$@"
+}
+
+is_stable_version() {
+  [[ "$1" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+}
+
+latest_script_url() {
+  local releases='https://github.com/X2M7/zweiblog/releases' destination tag commit
+  destination=$(download_https --output /dev/null --write-out '%{url_effective}' "$releases/latest") || return 1
+  [[ "$destination" == "$releases/tag/"* ]] || return 1
+  tag=${destination#"$releases/tag/"}
+  is_stable_version "$tag" || return 1
+  commit=$(download_https -H 'Accept: application/vnd.github.sha' \
+    "https://api.github.com/repos/X2M7/zweiblog/commits/refs%2Ftags%2F$tag") || return 1
+  [[ "$commit" =~ ^[a-f0-9]{40}$ ]] || return 1
+  printf 'https://raw.githubusercontent.com/X2M7/zweiblog/%s/scripts/zweiblog.sh\n' "$commit"
+}
+
+# Replace each file only after verification. A failed download must never leave
+# a partial or unverified script in an executable location.
+download_asset() (
+  local url="$1" destination="$2" mode="$3" expected actual temporary
   umask 077
-  local temporary_dir artifact installed_tmp='' owner mode new_version
+  temporary=$(mktemp "${destination}.XXXXXX") || return 1
+  trap 'rm -f -- "$temporary"' EXIT
+  if [[ "$url" == "$PINNED_RELEASE_URL/"* ]]; then
+    case "${url#"$PINNED_RELEASE_URL/"}" in
+      docker-compose/docker-compose-template.yml) expected=3228b1d8986e66550e1a596a14504073aff5257db54f18b068fe8920916fcdef ;;
+      docker-compose/mongo-init.js) expected=c471298317d1022dda6cd6180ac2456e1f76ebfabba8dfd1078cbb6c723a3216 ;;
+      docker-compose/mongo-healthcheck.js) expected=920676e44f41d99279289646f9c74770284afd9a06196ec11d5415012a03db77 ;;
+      docker-compose/setup-mongo-secrets.sh) expected=3d5dadb9fab145be5a2e6733aa86ff21e3489e31a042e32a9f75a58c581c8632 ;;
+      scripts/migrate-mongo.sh) expected=71df5bf0283ddc0e8b5c98674a501458a94ee3d0698109e3d5b819a079e1d9fa ;;
+      *) return 1 ;;
+    esac
+    download_https --url "$url" -o "$temporary" || return 1
+    actual=$(sha256sum < "$temporary") || return 1
+    if [[ "${actual%% *}" != "$expected" ]]; then
+      echo "文件 SHA-256 校验未通过：${url##*/}" >&2
+      return 1
+    fi
+  else
+    # Preserve explicit distribution mirrors, including private LAN mirrors.
+    wget -t 2 -T 10 -O "$temporary" -- "$url" || return 1
+  fi
+  [[ -s "$temporary" && ! -d "$destination" ]] || return 1
+  chmod "$mode" "$temporary" && mv -f -- "$temporary" "$destination"
+)
+
+update_script() (
+  umask 077
+  local temporary_dir artifact installed_tmp='' owner mode new_version script_url="$SCRIPT_URL"
   temporary_dir=$(mktemp -d /tmp/zweiblog-update.XXXXXX) || return 1
   trap 'rm -rf -- "$temporary_dir"; [[ -z "$installed_tmp" ]] || rm -f -- "$installed_tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   artifact="${temporary_dir}/zweiblog.sh"
   echo "> 更新脚本"
-  if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --connect-timeout 10 --max-time 120 "$SCRIPT_URL" -o "$artifact"; then
+  if [[ -z "$script_url" ]]; then
+    script_url=$(latest_script_url) || { echo "无法核实最新正式版，保留当前脚本。" >&2; return 1; }
+  fi
+  if ! download_https --url "$script_url" -o "$artifact"; then
     echo "脚本下载失败，保留当前脚本。" >&2
     return 1
   fi
@@ -227,6 +282,13 @@ update_script() (
   fi
   new_version=$(sed -n 's/^ZWEIBLOG_SCRIPT_VERSION="\([A-Za-z0-9._-]*\)"$/\1/p' "$artifact")
   [[ -n "$new_version" && "$new_version" != *$'\n'* ]] || return 1
+  if [[ -z "$SCRIPT_URL" ]]; then
+    if ! is_stable_version "$new_version" ||
+      [[ "$(printf '%s\n' "$new_version" "$ZWEIBLOG_SCRIPT_VERSION" | LC_ALL=C sort -V | head -n 1)" != "$ZWEIBLOG_SCRIPT_VERSION" ]]; then
+      echo "拒绝安装旧版或版本号无效的脚本。" >&2
+      return 1
+    fi
+  fi
   # Never install or execute a root script from the caller's working directory.
   [[ ! -L "$ZWEIBLOG_BASE_PATH" ]] || return 1
   mkdir -p -- "$ZWEIBLOG_BASE_PATH" || return 1
@@ -341,7 +403,7 @@ install_zweiblog() {
     fi
   fi
 
-  config 0
+  config 0 || return 1
 
   if [[ $# == 0 ]]; then
     before_show_menu
@@ -373,13 +435,9 @@ config() {
     else
       echo -e "${red}Existing MongoDB data was detected at $existing_mongo_path, but MongoDB 8 compatibility could not be confirmed.${plain}"
       echo "The MongoDB 8.0 template will not be written over an old or ambiguous data directory."
-      migration_tmp="${ZWEIBLOG_BASE_PATH}/.migrate-mongo.sh.tmp"
-      if wget -t 2 -T 10 -O "$migration_tmp" "$MONGO_MIGRATION_URL" >/dev/null 2>&1; then
-        mv -f -- "$migration_tmp" "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh"
-        chmod 0755 "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh"
+      if download_asset "$MONGO_MIGRATION_URL" "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh" 0755; then
         echo "Run ${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh first and review its MIGRATION_REPORT.txt."
       else
-        rm -f -- "$migration_tmp"
         echo "Download the migration helper from $MONGO_MIGRATION_URL before changing this installation."
       fi
       return 1
@@ -389,37 +447,15 @@ config() {
   echo -e "> 修改配置"
 
   echo -e "正在下载编排文件"
-  rm -f -- "${ZWEIBLOG_BASE_PATH}/docker-compose-template.yaml" >/dev/null 2>&1
-  wget -t 2 -T 10 -O "${ZWEIBLOG_BASE_PATH}/docker-compose-template.yaml" "${COMPOSE_URL}" >/dev/null 2>&1
-  if [[ $? != 0 ]]; then
+  if ! download_asset "$COMPOSE_URL" "${ZWEIBLOG_BASE_PATH}/docker-compose-template.yaml" 0644; then
     echo -e "${red}下载脚本失败，请检查本机能否连接 ${COMPOSE_URL}${plain}"
-    return 0
+    return 1
   fi
 
-  mkdir -p "${ZWEIBLOG_DATA_PATH}"
-  for asset in \
-    "mongo-init.js|${MONGO_INIT_URL}" \
-    "mongo-healthcheck.js|${MONGO_HEALTHCHECK_URL}" \
-    "setup-mongo-secrets.sh|${MONGO_SECRET_SETUP_URL}"; do
-    asset_name="${asset%%|*}"
-    asset_url="${asset#*|}"
-    asset_tmp="${ZWEIBLOG_DATA_PATH}/.${asset_name}.tmp"
-    if ! wget -t 2 -T 10 -O "$asset_tmp" "$asset_url" >/dev/null 2>&1; then
-      rm -f -- "$asset_tmp"
-      echo -e "${red}Failed to download required MongoDB asset: $asset_url${plain}"
-      return 1
-    fi
-    mv -f -- "$asset_tmp" "${ZWEIBLOG_DATA_PATH}/${asset_name}"
-  done
-  chmod 0444 "${ZWEIBLOG_DATA_PATH}/mongo-init.js" "${ZWEIBLOG_DATA_PATH}/mongo-healthcheck.js"
-  chmod 0755 "${ZWEIBLOG_DATA_PATH}/setup-mongo-secrets.sh"
-
-  migration_tmp="${ZWEIBLOG_BASE_PATH}/.migrate-mongo.sh.tmp"
-  if wget -t 2 -T 10 -O "$migration_tmp" "$MONGO_MIGRATION_URL" >/dev/null 2>&1; then
-    mv -f -- "$migration_tmp" "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh"
-    chmod 0755 "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh"
-  else
-    rm -f -- "$migration_tmp"
+  download_asset "$MONGO_INIT_URL" "${ZWEIBLOG_DATA_PATH}/mongo-init.js" 0444 || return 1
+  download_asset "$MONGO_HEALTHCHECK_URL" "${ZWEIBLOG_DATA_PATH}/mongo-healthcheck.js" 0444 || return 1
+  download_asset "$MONGO_SECRET_SETUP_URL" "${ZWEIBLOG_DATA_PATH}/setup-mongo-secrets.sh" 0755 || return 1
+  if ! download_asset "$MONGO_MIGRATION_URL" "${ZWEIBLOG_BASE_PATH}/migrate-mongo.sh" 0755; then
     echo -e "${yellow}MongoDB migration helper download failed; new-install setup can continue.${plain}"
   fi
 
