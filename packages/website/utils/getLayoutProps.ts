@@ -150,7 +150,7 @@ export function getLayoutProps(data: PublicMetaProp): LayoutProps {
     gaBeianUrl: siteInfo?.gaBeianUrl || "",
     since: siteInfo?.since || dayjs().toISOString(),
     logo: siteInfo?.siteLogo || "",
-    favicon: siteInfo.favicon,
+    favicon: siteInfo.favicon || "/logo.svg",
     siteName: siteInfo.siteName,
     siteNameEn: siteInfo.siteNameEn || "",
     siteDesc: siteInfo.siteDesc,

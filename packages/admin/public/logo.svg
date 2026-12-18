@@ -1,10 +1,3 @@
-<svg version="1.1" id="图层_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
-	 viewBox="0 0 1741.4 1955" style="enable-background:new 0 0 1741.4 1955;" xml:space="preserve">
-<style type="text/css">
-	.st0{fill:#1772B4;}
-</style>
-<polyline class="st0" points="871.6,0.3 1052.3,627.1 871.6,969 872.2,968.6 691.5,626.8 872.2,0 "/>
-<polyline class="st0" points="871.9,1954.7 1052.6,1327.9 871.9,986 872.6,986.4 691.9,1328.2 872.6,1955 "/>
-<polyline class="st0" points="1741.2,986 1194.1,812.3 895.8,986 896,985.3 1194.3,1159 1741.4,985.3 "/>
-<polyline class="st0" points="845.7,986 547.3,812.3 0.3,986 0,985.3 547.1,1159 845.4,985.3 "/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="ZweiBlog">
+  <path fill="#1772B4" d="M44 25H164L68 159H86L155 117H181L194 97L181 77H140V117L108 136.5V115L157 47H195L226 94L204 127L229 164L197 215H108V184L140 164.5V189H181L196 165L181 143H162L92 185H11L112 53H26Z"/>
 </svg>
