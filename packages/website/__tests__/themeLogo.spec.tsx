@@ -2,6 +2,37 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ThemeLogo from "../components/ThemeLogo";
+import type { PublicMetaProp } from "../api/getAllData";
+import { getLayoutProps } from "../utils/getLayoutProps";
+
+describe("site branding", () => {
+  const layout = (favicon?: string) =>
+    getLayoutProps({
+      meta: {
+        categories: [],
+        siteInfo: {
+          favicon,
+          siteLogo: "/light.svg",
+          siteLogoDark: "/dark.svg",
+          headerLeftContent: "siteLogo",
+        },
+      },
+    } as PublicMetaProp);
+
+  it("falls back to the bundled icon if no site icon is configured", () => {
+    expect(layout().favicon).toBe("/logo.svg");
+    expect(layout("").favicon).toBe("/logo.svg");
+  });
+
+  it("preserves custom icons and both theme logos", () => {
+    expect(layout("/static/img/favicon.png")).toMatchObject({
+      favicon: "/static/img/favicon.png",
+      logo: "/light.svg",
+      logoDark: "/dark.svg",
+      headerLeftContent: "siteLogo",
+    });
+  });
+});
 
 describe("theme-aware site logo", () => {
   it("renders stable light and dark variants for pre-hydration CSS selection", () => {

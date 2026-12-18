@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.13](https://github.com/X2M7/zweiblog/compare/v1.0.12...v1.0.13) (2026-12-18)
+
+### 安全更新
+
+- 将 [Next.js](https://github.com/vercel/next.js/releases/tag/v15.5.31) 和配套工具更新至 15.5.31，将 [Axios](https://github.com/axios/axios/releases/tag/v1.22.0) 更新至 1.22.0，follow-redirects 更新至 1.16.3。
+- 在各主版本内更新 [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) 至 5.7.3、6.3.2、7.8.6，更新文档和测试工具使用的 [Vite](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) 至 6.4.6 和 8.3.7。
+
+### 默认图标
+
+- 前台、管理后台、文档和仓库说明采用蓝色 ZB 六角切面图标。修正后台 SVG 图标的媒体类型。
+- 未配置站点图标时，前台使用内置图标。保留站长设置的 favicon 和亮暗主题 Logo。如仍显示旧图标，请刷新浏览器或 CDN 的图标缓存。
+
+### 镜像与升级
+
+- `ghcr.io/x2m7/zweiblog:v1.0.13`
+- `ccr.ccs.tencentyun.com/x2m7/zweiblog:v1.0.13`
+- 本次无需数据库迁移。升级前请备份数据，沿用现有站点配置。
+
 ## [1.0.12](https://github.com/X2M7/zweiblog/compare/v1.0.11...v1.0.12) (2026-12-12)
 
 ### 安全修复
